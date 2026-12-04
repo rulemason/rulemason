@@ -196,7 +196,16 @@ def test_skill_legacy_cleanup_section():
     section = (SKILL / "cleanup.md").read_text(encoding="utf-8")
     plan_steps = section[section.index("1. **规划**"):section.index("2. **先存证据**")]
     assert "最后一个有实际改动的步骤" in plan_steps and "同一文件跨步" in plan_steps
+    assert "随计划确认" in plan_steps and "仓库外的固定目录" in plan_steps
+    evidence = section[section.index("2. **先存证据**"):section.index("3. **代理指令**")]
+    for text in ("范围、对应提交号", "`baseline`", "`step N`", "`final`"):
+        assert text in evidence, text
+    resume = section[section.index("4. **恢复**"):section.index("5. **主会话复核**")]
+    assert 'git diff --stat <提交号> HEAD -- ":(literal)$path"' in resume
+    assert "git status --short" in resume and "git diff --cached" in resume
+    assert "补测" in resume and "保留原始基线" in resume
     finish = section[section.index("6. **收尾**"):]
+    assert "证据目录" in finish and "用户明确同意删除" in finish
     assert "refactor(cleanup-step): <模块> 第 N 步" in finish and "每步各提交一次" in finish
     assert "还有实改没做完时" in finish and "收尾到此为止" in finish
     assert "不是这里 1–6 的流程编号" in finish and "实改全部做完后" in finish
@@ -234,7 +243,7 @@ def test_skill_legacy_cleanup_section():
                  "`init`、`fix_manifest`、`upgrade_machine`、`update` 时按第 1 节停下",
                  "为 `fill_project_info`、`manual_lint`、`fix_gitignore`、`none` 时继续",
                  "缺首行注释单列", "抽样所见，至少", "被读源码断言钉住", "与第一个调用方放在同一步", "直接在当前工作区",
-                 "仓库外的临时目录", "lint 忽略、不入库的目录", "冻结时钟", "`eslint-disable` 增减",
+                 "不改任何文件，也不创建证据目录", "lint 忽略、不入库的目录", "冻结时钟", "`eslint-disable` 增减",
                  "每个 `export` 都要有外部引用", "对照当前提交核对清单", "实测超标个数与最高值",
                  "`complexity-probe.mjs`", "PROBE_ROOT", "项目 lint 实际检查过的", "不在 worktree 里装依赖", "低于 9"):
         assert text in section, text
