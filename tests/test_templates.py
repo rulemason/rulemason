@@ -194,9 +194,22 @@ def test_skill_legacy_cleanup_section():
     assert entry.index("第 1 节") < entry.index("`cleanup.md`")                  # 先过入口闸门，再读清理正文
     assert "**先存证据**" not in entry and "refactor(cleanup):" not in entry      # 清理正文只住 cleanup.md
     section = (SKILL / "cleanup.md").read_text(encoding="utf-8")
-    assert "refactor(cleanup-step): <模块> 第 N 步" in section and "只有最后一次" in section
-    assert "计划分的几步" in section and "不是这里 1–6 的流程编号" in section and "每步各提交一次" in section
-    assert "里还有没做完的时" in section and "收尾到此为止" in section and "计划分的几步全部做完时" in section
+    plan_steps = section[section.index("1. **规划**"):section.index("2. **先存证据**")]
+    assert "最后一个有实际改动的步骤" in plan_steps and "同一文件跨步" in plan_steps
+    finish = section[section.index("6. **收尾**"):]
+    assert "refactor(cleanup-step): <模块> 第 N 步" in finish and "每步各提交一次" in finish
+    assert "还有实改没做完时" in finish and "收尾到此为止" in finish
+    assert "不是这里 1–6 的流程编号" in finish and "实改全部做完后" in finish
+    assert "refactor(cleanup): <仓库相对路径>" in finish and "不补空提交" in finish
+    assert "每次以目录名收尾时" in finish
+    assert "本轮未解除的暂缓路径和原理由" in finish and "逐文件列出仍暂缓的项" in finish
+    history = section[section.index("**按提交判定范围**"):section.index("**诊断**")]
+    for text in ("HEAD", "%s", "%b", ":(literal)", "完整路径", "空格", "该次提交树",
+                 "文件只覆盖自身", "src/api-v2", "后来新增", "无法定位", "提交号", "保留候选"):
+        assert text in history, text
+    assert 'Cleanup-Deferred: ["src/api/old client.py", "等待上游稳定"]' in history
+    for text in ("严格后代", "非空理由", "单列", "后续完成", "越界", "并行"):
+        assert text in history, text
 
     assert len(section.strip().splitlines()) <= 70
     for step in ("**规划**", "**先存证据**", "**代理指令**", "**恢复**", "**主会话复核**", "**收尾**"):
@@ -211,8 +224,8 @@ def test_skill_legacy_cleanup_section():
                  "说要做存量清理", "离线", "下载失败", "由用户提交", "--output-format json",
                  "不把队列写入文件", "工作区干净的排在有未提交改动的前面", "模块路径字典序",
                  "高、中、低只标在行旁", "这次不做", "要先提交的路径", "不进入该模块",
-                 "仍算未完成", "视为已完成", "不再抽样", "不改下一个模块的文件",
-                 "行数从多到少", "这一轮先排除当前模块", "这次没有要做的模块", "不决定先后",
+                 "仍算未完成", "先取暂缓例外，再判其余路径完成", "下次独立诊断按 Git 重算", "不再抽样", "不改下一个模块的文件",
+                 "行数从多到少", "先排除刚收尾的范围", "这次没有要做的模块", "不决定先后",
                  "有未提交文件的模块里", "也不看高、中、低", "排序后第一条",
                  "这次要做的事", "不算这次要清的内容", "同一次诊断",
                  "不写入文件", "也不是用户确认", "具体改哪些等进入该模块后的计划",
