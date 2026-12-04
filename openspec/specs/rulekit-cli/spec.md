@@ -84,7 +84,7 @@
 
 #### Scenario: skill 副本只有一个文件
 - **WHEN** 选了 Claude Code 的项目运行 `rulemason init`
-- **THEN** `.claude/skills/rulemason/` 下只有 `SKILL.md`、`cleanup.md` 与 `complexity-probe.mjs`，没有 `templates/`
+- **THEN** `.claude/skills/rulemason/` 下只有 `SKILL.md`、`cleanup.md`、`complexity-probe.mjs` 与 `complexity-report.mjs`，没有 `templates/`
 
 #### Scenario: 旧项目升级后补上清理正文
 - **WHEN** 接入时 skill 副本只有 `SKILL.md` 的项目，升级本机 rulemason 后运行 `rulemason check`
@@ -97,6 +97,11 @@
 #### Scenario: 后来加了 Python
 - **WHEN** 上述项目新增 `pyproject.toml` 后运行 `rulemason update`
 - **THEN** 补上 `rules/python.md` 与 `lint/ruff-base.toml`，清单记录它们，入口块加上 python.md 的引用
+
+#### Scenario: 从只有探针的版本升级
+
+- **WHEN** 已接入的项目具有上一版的清理正文与探针，更新本机 rulemason 后执行巡检和更新
+- **THEN** 巡检提示更新；更新后所选工具的 skill 目录各有一份报告脚本，清单记录其校验值，再次巡检时该副本一致
 
 ### Requirement: 中文排版与 result-check 契约规则必复制并被入口引用
 `init` 与 `update` SHALL 把 `rules/cjk-typography.md` 与 `rules/result-check-contracts.md` 复制进项目 `.rulemason/rules/`（所有接入项目，与 code-style 同级必复制），清单记录校验值。`AGENTS.md` 的 Code style 标记块 SHALL 列出这两份副本并写明阅读场合；Claude 入口块与新生成的 OpenCode 配置 MUST NOT 导入它们。`check` MUST 在副本缺失或被手改时非 0 退出。既有检查项与无新规则时的项目行为 MUST 在 `update` 补齐后恢复一致。

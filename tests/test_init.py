@@ -434,6 +434,20 @@ def test_second_run_changes_nothing(project, capsys):
     assert "没有需要改动的文件" in capsys.readouterr().out
 
 
+def test_update_adds_complexity_report_to_existing_skill_copies(project, monkeypatch):
+    with monkeypatch.context() as old:
+        old.setattr(shared, "SKILL_FILES", ("SKILL.md", "cleanup.md", "complexity-probe.mjs"))
+        assert _init(project, "claude,codex") == 0
+
+    assert json.loads(check.run(project, as_json=True)[0])["next"]["code"] == "update"
+    assert update.run(project, yes=True) == 0
+    manifest = shared.read_manifest(project)
+    for folder in (".claude", ".agents"):
+        rel = f"{folder}/skills/rulemason/complexity-report.mjs"
+        assert manifest["files"][rel] == shared.sha256_file(project / rel)
+    assert json.loads(check.run(project, as_json=True)[0])["next"]["code"] != "update"
+
+
 def test_adding_tool_only_adds_its_entry(project):
     _init(project, "claude")
     commit(project)
