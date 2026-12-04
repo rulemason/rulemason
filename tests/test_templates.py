@@ -256,7 +256,8 @@ def test_skill_legacy_cleanup_section():
         assert text in plan, text
     agent = section[section.index("3. **代理指令**"):section.index("4. **恢复**")]    # 这一段原样交给每个代理，写到别处代理收不到
     for text in ("附上本文开头的七条原则", "交主会话", "拆函数按计划选定的复杂度目标", "不补首行注释", "透传大量参数",
-                 "等价性自查表", "附测试文件与行号"):
+                 "等价性自查表", "「被测试钉住」的结论附测试文件与行号", "「没被钉住」的结论附检索用的命令",
+                 "影响重构取舍的判断", "源码文件与行号或可复算的比对命令"):
         assert text in agent, text
     gate = skill[skill.index("## 1. 识别"):skill.index("## 2. 补项目信息")]
     assert "`next.code` 只作第 7 节的入口闸门" in gate and "说要做存量清理" in gate
@@ -268,6 +269,18 @@ def test_skill_legacy_cleanup_section():
     assert "收尾不以全文开头" in report and "要停下时仍贴全文并停下" in report
     description = next(line for line in skill.splitlines() if line.startswith("description:"))
     assert "存量清理" in description
+
+
+def test_cleanup_equivalence_evidence():
+    section = (SKILL / "cleanup.md").read_text(encoding="utf-8")
+    principles = section[:section.index("**入口**")]
+    assert re.findall(r"^(\d+)\. ", principles, re.MULTILINE) == list("1234567")
+    equivalence = principles.split("2. ", 1)[1].splitlines()[0]
+    for text in ("改前提交", "共用文件", "执行到目标行为", "观测项", "实际执行者的最终汇总"):
+        assert text in equivalence, text
+    review = section[section.index("5. **主会话复核**"):section.index("6. **收尾**")]
+    for text in ("调用链或实际数据", "保留原行为", "未覆盖项", "未完成", "复跑受影响的场景"):
+        assert text in review, text
 
 
 def test_gates_simplify_checks_new_functions_by_name():
