@@ -8,8 +8,8 @@ if (!root) {
   throw new Error("complexity-probe：需要设置 PROBE_ROOT（装有项目 ESLint 与插件的目录）");
 }
 // 阈值不给默认值，免得前后两次悄悄用了不同的阈值
-if (!Number.isInteger(max) || max <= 0) {
-  throw new Error("complexity-probe：PROBE_MAX 须为正整数（复杂度阈值）");
+if (!process.env.PROBE_MAX?.trim() || !Number.isSafeInteger(max) || max < 0) {
+  throw new Error("complexity-probe：PROBE_MAX 须为非负整数（复杂度阈值）");
 }
 
 // 插件从项目目录解析：本文件在 skill 目录下，普通 import 找不到项目的依赖；被测文件也可以在别处（如临时 worktree）。

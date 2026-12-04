@@ -45,7 +45,7 @@ def test_no_template_references_sibling_rulemason():
 
 def test_skill_is_body_files_and_templates_ship_with_engine():
     listed = sorted(p.name for p in SKILL.iterdir() if not p.name.startswith("."))
-    assert listed == sorted(shared.SKILL_FILES) == ["SKILL.md", "cleanup.md", "complexity-probe.mjs"]
+    assert listed == sorted(shared.SKILL_FILES) == ["SKILL.md", "cleanup.md", "complexity-probe.mjs", "complexity-report.mjs"]
     engine_templates = ROOT / "src/rulemason/judge/templates"
     assert sorted(p.name for p in engine_templates.iterdir()) == ["judge.yaml", "judge_cases.yaml", "judgments.yaml"]
 
@@ -297,7 +297,8 @@ def _fake_package(root: Path, name: str, body: str) -> None:
 
 
 @pytest.mark.skipif(NODE is None, reason="本机没有 Node，探针由接入项目的 ESLint 加载")
-def test_complexity_probe_turns_on_complexity_only(tmp_path):
+def test_complexity_probe_turns_on_complexity_only(tmp_path, monkeypatch):
+    monkeypatch.delenv("PROBE_MAX", raising=False)
     env = {"PROBE_ROOT": str(tmp_path), "PROBE_MAX": "12"}
     bare = _load_probe(env)
     assert bare.returncode == 0, bare.stderr
@@ -318,9 +319,14 @@ def test_complexity_probe_turns_on_complexity_only(tmp_path):
     assert relative.returncode == 0, relative.stderr
     missing_root = _load_probe({"PROBE_ROOT": "", "PROBE_MAX": "12"})
     assert missing_root.returncode != 0 and "PROBE_ROOT" in missing_root.stderr
-    for bad in ("", "abc", "0", "-1", "12.5"):                                                  # 阈值必填且为正整数，不给默认值
+    for value in ("0", "15"):
+        result = _load_probe({"PROBE_ROOT": str(tmp_path), "PROBE_MAX": value})
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout)[0]["rules"]["complexity"] == ["error", int(value)]
+    for bad in ("", "  ", "abc", "-1", "12.5"):
         failed = _load_probe({"PROBE_ROOT": str(tmp_path), "PROBE_MAX": bad})
-        assert failed.returncode != 0 and "PROBE_MAX 须为正整数" in failed.stderr, bad
+        assert failed.returncode != 0 and "PROBE_MAX 须为非负整数" in failed.stderr, bad
+    assert _load_probe({"PROBE_ROOT": str(tmp_path)}).returncode != 0
 
 
 @pytest.mark.skipif(NODE is None, reason="本机没有 Node，探针由接入项目的 ESLint 加载")
