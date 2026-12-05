@@ -52,10 +52,22 @@ def test_eslint_suppressed_and_anonymous_at_threshold(tmp_path):
         "suppressedMessages": [js("Method 'named'", 15, 2)],
     }])
     assert result.returncode == 0, result.stderr
-    assert "| 改前 | 无 | 0 | 0 |" in result.stdout
-    assert "| 改后 | 16 | 1 | 1 |" in result.stdout
+    assert "| 改前 | 无 | 0 | 0 | 0 |" in result.stdout
+    assert "| 改后 | 16 | 1 | 1 | 42 |" in result.stdout
     assert "| test.js | 匿名 | 无法配对 | — | — | 1 | 14 |" in result.stdout
     assert "| test.js | named | 新增 | — | — | 2 | 15 |" in result.stdout
+
+
+def test_branch_total_ignores_how_many_functions(tmp_path):
+    """分支合计是各函数复杂度减 1 后相加：只拆函数、没消掉分支时两侧相同。"""
+    old, new = tmp_path / "before", tmp_path / "after"
+    before = [ruff(old, "run", 21, 1)]
+    after = [ruff(new, "run", 3, 1), ruff(new, "step_a", 8, 20), ruff(new, "step_b", 7, 40), ruff(new, "step_c", 6, 60)]
+    result = report(tmp_path, "ruff", before, after)
+    assert result.returncode == 0, result.stderr
+    assert "| 侧 | 最高 | 超过阈值 | 等于阈值 | 分支合计 |" in result.stdout
+    assert "| 改前 | 21 | 1 | 0 | 20 |" in result.stdout
+    assert "| 改后 | 8 | 0 | 0 | 20 |" in result.stdout
 
 
 @pytest.mark.parametrize(("tool", "bad"), [

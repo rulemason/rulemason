@@ -117,13 +117,15 @@ function detailRows({ file, name, before, after }) {
 }
 
 function summary(side, rows, threshold) {
-  let max = 0, above = 0, equal = 0;
+  let max = 0, above = 0, equal = 0, branches = 0;
   for (const { score } of rows) {
     max = Math.max(max, score);
     if (score > threshold) above++;
     if (score === threshold) equal++;
+    // 减 1 是去掉每个函数的基础复杂度，只剩分支。
+    branches += score - 1;
   }
-  return tableRow([side, max || "无", above, equal]);
+  return tableRow([side, max || "无", above, equal, branches]);
 }
 
 function report(args) {
@@ -139,7 +141,7 @@ function report(args) {
 
   // 2. 按侧汇总，再列出来源位置与配对结果。
   const lines = ["## " + tool + " 复杂度（报告阈值 " + threshold + "）", "",
-    "| 侧 | 最高 | 超过阈值 | 等于阈值 |", "| --- | ---: | ---: | ---: |",
+    "| 侧 | 最高 | 超过阈值 | 等于阈值 | 分支合计 |", "| --- | ---: | ---: | ---: | ---: |",
     summary("改前", before, threshold), summary("改后", after, threshold), "",
     "| 文件 | 函数 | 配对情况 | 改前行 | 改前值 | 改后行 | 改后值 |", "| --- | --- | --- | ---: | ---: | ---: | ---: |"];
   for (const group of groupsByFunction(before, after)) {

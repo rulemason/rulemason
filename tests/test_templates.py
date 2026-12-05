@@ -283,6 +283,18 @@ def test_cleanup_equivalence_evidence():
         assert text in review, text
 
 
+def test_cleanup_branch_triage_wording():
+    section = (SKILL / "cleanup.md").read_text(encoding="utf-8")
+    agent = section[section.index("3. **代理指令**"):section.index("4. **恢复**")]
+    for text in ("拆函数之前先给分支归类", "提前返回", "映射表或派生表", "同一判断出现在多处的合并", "三类都不是才拆", "保留 `if` 是正常结果",
+                 "不为减少分支引入只有一个实现的策略或多态", "要改数据形状才能消掉的分支", "「建议另起 change」",
+                 "对映射表键的限制", "不改数据形状", "并附文件、行号与建议的改法"):
+        assert text in agent, text
+    report = section[section.index("**逐函数复杂度报告**"):section.index("**修一个模块**")]
+    for text in ("分支合计只用来观察", "各函数复杂度减 1 后相加", "不当作要达到的目标", "Python 的嵌套函数", "嵌套函数移到外层"):
+        assert text in report, text
+
+
 def test_gates_simplify_checks_new_functions_by_name():
     gates = (ROOT / "rules/workflow-gates.md").read_text(encoding="utf-8")
     simplify = next(line for line in gates.splitlines() if line.startswith("**自动精简**"))
