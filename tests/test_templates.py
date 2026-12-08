@@ -551,6 +551,8 @@ def test_rules_wording_key_sections():
     assert "按「只修本次引入」处理" in front and "建立基线（前端是 ESLint 基线）" in _line(gates, "「只修本次引入」指")   # 与 ruff 一步对称，不要求修既有问题
     python = (ROOT / "rules/python.md").read_text(encoding="utf-8")
     assert "logging" in python and "encoding=\"utf-8\"" in python
+    boundary = _line(python, "- 新代码里要读字段的外部输入")
+    assert "在入口解析成数据类或校验模型" in boundary and "内部函数不再逐层判空、判类型" in boundary
     for path in ROOT.glob("rules/*.md"):
         assert "不把正文抄进项目指令，不手改副本" in path.read_text(encoding="utf-8").splitlines()[0], path.name
 
