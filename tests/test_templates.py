@@ -552,7 +552,9 @@ def test_rules_wording_key_sections():
     python = (ROOT / "rules/python.md").read_text(encoding="utf-8")
     assert "logging" in python and "encoding=\"utf-8\"" in python
     boundary = _line(python, "- 新代码里要读字段的外部输入")
-    assert "在入口解析成数据类或校验模型" in boundary and "内部函数不再逐层判空、判类型" in boundary
+    assert "在入口解析成数据类或校验模型" in boundary and "内部函数靠类型，可空字段照判，不再逐层判空、判类型" in boundary
+    ruff_line = _line(python, "- 机械部分由 ruff 检查")
+    assert "继承共享的基础配置" in ruff_line and "注明原因" in ruff_line and "不逐行加 `noqa`" in ruff_line
     for path in ROOT.glob("rules/*.md"):
         assert "不把正文抄进项目指令，不手改副本" in path.read_text(encoding="utf-8").splitlines()[0], path.name
 
