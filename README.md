@@ -276,11 +276,13 @@ OpenSpec 管“方案怎么写、怎么一步步落地”，rulemason 管“写�
 <details>
 <summary><strong>放进 CI</strong></summary>
 
-版本号用项目 `.rulemason.yaml` 里 `rulemason:` 那一行，和记录保持一致，就不会因为谁本机升级了而失败。只有版本号更旧、副本内容相同时，照常以 0 退出。
+把项目的 lint、测试和 `rulemason check` 一起放进 GitHub Actions，并把该 job 设为合并前必须通过。`rulemason` 版本直接从项目 `.rulemason.yaml` 的 `rulemason:` 那一行读取，运行 `rulemason update` 升级后不必再手改工作流，也不会因为谁本机升级了而失败。只有版本号更旧、副本内容相同时，照常以 0 退出。
 
 ```yaml
 - uses: astral-sh/setup-uv@v7
-- run: uv tool install rulemason==<版本>
+- run: uv run ruff check .
+- run: uv run pytest
+- run: uv tool install "rulemason==$(sed -n 's/^rulemason: *//p' .rulemason.yaml)"
 - run: rulemason check
 ```
 

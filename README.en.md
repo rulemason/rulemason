@@ -278,11 +278,13 @@ No, and it does not guarantee that any application will be approved. What it can
 <details>
 <summary><strong>CI</strong></summary>
 
-Pin the version to the `rulemason:` line in the project's `.rulemason.yaml`. CI then does not fail just because someone upgraded their own machine. If that recorded version is older and the copy contents match, the exit code is still 0.
+Run your project's lint, tests, and `rulemason check` together in GitHub Actions, and mark the job as required before merge. Read the version directly from the `rulemason:` line in `.rulemason.yaml` so you do not have to edit the workflow after `rulemason update`, and CI does not fail just because someone upgraded their own machine. If that recorded version is older and the copy contents match, the exit code is still 0.
 
 ```yaml
 - uses: astral-sh/setup-uv@v7
-- run: uv tool install rulemason==<version>
+- run: uv run ruff check .
+- run: uv run pytest
+- run: uv tool install "rulemason==$(sed -n 's/^rulemason: *//p' .rulemason.yaml)"
 - run: rulemason check
 ```
 

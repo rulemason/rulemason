@@ -8,6 +8,7 @@ from rulemason.init import (
     TIPS_TITLE,
     Plan,
     Stop,
+    add_once,
     apply,
     ask_yes,
     interactive,
@@ -33,6 +34,14 @@ from rulemason.shared import (
 )
 
 FILL_TITLE = "补齐计划（写进项目文件的 rulemason 基础配置，升级时与副本一起提交）："
+CI_TIP = f"检测到 CI 缺少检查项或钉死版本不一致：在 AI 工具中运行 /{NAME} 可核对并补齐工作流"
+
+
+def _ci_tip(root: Path) -> str | None:
+    files = list_files(root)
+    missing, _ = check.ci_missing_gates(root, files)
+    mismatch = check.ci_version_mismatch(root, files, check.tool_selection(root))
+    return CI_TIP if (missing or mismatch) else None
 
 
 def plan_update(root: Path, manifest: dict) -> tuple[Plan, Plan, dict[str, str]]:
@@ -130,6 +139,7 @@ def run(root: Path, yes: bool = False, dry_run: bool = False, as_json: bool = Fa
             print("已补齐。这些文件属于这次升级，请与副本、.rulemason.yaml 一起提交。")
         else:
             print(f"待补齐：未写入；终端里重新运行 {NAME} update 并答 y，非交互环境加 --yes")
+    add_once(tips, _ci_tip(root))
     print_notes(notes, "已跳过，需要你处理：")
     print_notes(tips, TIPS_TITLE, color=None)
     if not has_openspec(root):

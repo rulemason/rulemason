@@ -712,3 +712,20 @@ def test_readme_links_use_full_urls_and_english_says_ui_is_chinese():
     assert f"[English]({README_EN_URL})" in zh.split("\n## ", 1)[0]
     head = en.split("\n## ", 1)[0]
     assert "written in Chinese" in head and "(https://github.com/rulemason/rulemason/blob/main/README.md)" in head
+
+
+def test_skill_and_readmes_cover_ci_gate_verification_and_fill():
+    skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+    assert "补齐 CI 工作流计划" in skill
+    fill_info = skill[skill.index("## 2. 补项目信息"):skill.index("## 3. 日常巡检")]
+    assert "核对与补齐 CI" in fill_info and "读工作流原文" in fill_info
+    assert "findings" not in fill_info
+    audit = skill[skill.index("## 3. 日常巡检"):skill.index("## 4. 启用判断")]
+    for text in ("**核对与补齐 CI**", "continue-on-error: true", "先在本地跑通", ".rulemason.yaml", "分支保护", "不代改仓库设置"):
+        assert text in audit, text
+
+    snippet = 'uv tool install "rulemason==$(sed -n \'s/^rulemason: *//p\' .rulemason.yaml)"'
+    for name in ("README.md", "README.en.md"):
+        doc = (ROOT / name).read_text(encoding="utf-8")
+        assert snippet in doc and "uv run ruff check ." in doc and "uv run pytest" in doc, name
+        assert "rulemason==<版本>" not in doc and "rulemason==<version>" not in doc, name

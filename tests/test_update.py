@@ -375,3 +375,69 @@ def test_update_keeps_existing_joined(tmp_path):
     set_joined(root, "2026-10-30")
     update.run(root, yes=True)
     assert shared.read_manifest(root)["joined"] == "2026-10-30"
+
+
+# ---------- CI 缺项与版本不一致提示（ci-gate-findings） ----------
+
+def _confirm_ci_commands(root):
+    agents = (root / "AGENTS.md").read_text(encoding="utf-8").replace("（自动识别，请确认）", "")
+    agents = agents.replace("| ruff | 自定义 |", "| ruff | `ruff check .` |").replace("〈请填写本项目的测试命令〉", "`pytest`")
+    write(root, "AGENTS.md", agents)
+
+
+def test_update_hints_when_ci_gates_missing_or_pin_drifted(tmp_path, capsys):
+    root = _old_version_project(tmp_path)
+    write(root, ".github/workflows/ci.yml", "steps:\n  - run: uv tool install rulemason==0.4.0\n")
+    capsys.readouterr()
+
+    assert update.run(root, dry_run=True) == 0
+    assert update.CI_TIP not in capsys.readouterr().out
+
+    assert update.run(root, yes=True) == 0
+    out = capsys.readouterr().out
+    assert "提示：" in out and update.CI_TIP in out
+
+
+def test_update_stays_silent_about_ci_when_all_gates_present(tmp_path, capsys):
+    root = _old_version_project(tmp_path)
+    _confirm_ci_commands(root)
+    write(
+        root,
+        ".github/workflows/ci.yml",
+        'steps:\n  - run: ruff check .\n  - run: pytest\n'
+        '  - run: uv tool install "rulemason==$(sed -n \'s/^rulemason: *//p\' .rulemason.yaml)"\n'
+        "  - run: rulemason check\n",
+    )
+    capsys.readouterr()
+
+    assert update.run(root, yes=True) == 0
+    out = capsys.readouterr().out
+    assert update.CI_TIP not in out
+
+
+def test_update_hints_when_only_the_pin_drifted(tmp_path, capsys):
+    root = _old_version_project(tmp_path)
+    _confirm_ci_commands(root)
+    write(
+        root,
+        ".github/workflows/ci.yml",
+        "steps:\n  - run: ruff check .\n  - run: pytest\n  - run: uv tool install rulemason==0.4.0\n  - run: rulemason check\n",
+    )
+    capsys.readouterr()
+
+    assert update.run(root, yes=True) == 0
+    assert update.CI_TIP in capsys.readouterr().out
+
+
+def test_update_ci_tip_keeps_checkpoints_off_as_last_line(tmp_path, capsys):
+    root = tmp_path / "proj"
+    git_init(root)
+    write(root, "app/main.py", "x = 1\n")
+    assert init.run(root, "claude", True) == 0
+    write(root, ".github/workflows/ci.yml", "steps:\n  - run: echo ok\n")
+    capsys.readouterr()
+
+    assert update.run(root, yes=True) == 0
+    lines = capsys.readouterr().out.rstrip().splitlines()
+    assert update.CI_TIP in "\n".join(lines)
+    assert lines[-1] == shared.CHECKPOINTS_OFF

@@ -87,7 +87,8 @@ GATE_RECORDS = (                                           # 完成汇报里要�
 )
 LOCKFILES = (("uv", "uv.lock"), ("pip", "requirements.txt"), ("pnpm", "pnpm-lock.yaml"), ("npm", "package-lock.json"))
 SKILL_ENTRIES = (f".claude/skills/{NAME}", f".agents/skills/{NAME}")
-PENDING_MARKS = (f"待 /{NAME} 补充", "自动识别，请确认")      # init 留给 /rulemason 补的内容
+UNCONFIRMED_TABLE = "自动识别，请确认"
+PENDING_MARKS = (f"待 /{NAME} 补充", UNCONFIRMED_TABLE)      # init 留给 /rulemason 补的内容
 INVALID = "配置无效"
 WORKFLOW_SPEC = "openspec/specs/workflow-gates/spec.md"
 
@@ -350,25 +351,43 @@ def unarchived_finished(root: Path) -> list[str]:
     return found
 
 
+CI_VAR_REF = "$"
+CI_GATE_ROWS = ("ruff", "前端 lint", "测试")
+OTHER_CI_FILES = frozenset({".gitlab-ci.yml", "Jenkinsfile", ".circleci/config.yml", "azure-pipelines.yml"})
+
+
+def _uncommented(text: str) -> str:
+    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+
+
 def ci_files(files: list[str]) -> list[str]:
     return [f for f in files if f.startswith(".github/workflows/") and f.endswith((".yml", ".yaml"))]
 
 
 def ci_refs(root: Path, files: list[str]) -> list[tuple[str, str]]:
-    """CI 里检出或安装 rulemason 时钉的 ref，返回 (工作流文件, ref) 列表。"""
+    """CI 里检出或安装 rulemason 时钉的 ref，返回 (工作流文件, ref) 列表；含 $ 的动态版本记为 CI_VAR_REF。"""
     patterns = (
-        r"repository:\s*rulemason/rulemason\s*\n\s*ref:\s*(\S+)",
+        r"repository:\s*rulemason/rulemason\s*\n\s*ref:\s*['\"]?([^\s#'\"]+)",
         r"github\.com/rulemason/rulemason@([^\s#'\"]+)",
         r"(?<![\w.-])rulemason==([^\s#'\"]+)",     # 前面不能是名字字符，免得把 foo-rulemason== 认成钉版本
     )
     out: list[tuple[str, str]] = []
     for f in ci_files(files):
-        text = _read(root, f)
+        text = _uncommented(_read(root, f))
         for pattern in patterns:
             for m in re.finditer(pattern, text):
-                if (f, m.group(1)) not in out:
-                    out.append((f, m.group(1)))
+                ref = CI_VAR_REF if "$" in m.group(1) else m.group(1)
+                if (f, ref) not in out:
+                    out.append((f, ref))
     return out
+
+
+def ci_label(files: list[str], refs: list[tuple[str, str]]) -> str:
+    if refs:
+        return "、".join(f"{f} 按变量安装" if r == CI_VAR_REF else f"{f} 钉 {r}" for f, r in refs)
+    if ci_files(files):
+        return f"有，未引用 {NAME}"
+    return "无"
 
 
 def identify(root: Path, scanned: Scan, n_archived: int, sel: Selection, since: str | None, after_joined: int | None, entry_issues: list[str], report: Report) -> None:
@@ -406,14 +425,7 @@ def identify(root: Path, scanned: Scan, n_archived: int, sel: Selection, since: 
     report.facts.append(("接入日期", joined))
     report.facts.append(("接入后归档 change", "—" if after_joined is None else str(after_joined)))
     report.facts.append(("判断", judge_label(root, n_archived)))
-    refs = ci_refs(root, files)
-    if refs:
-        ci = "、".join(f"{f} 钉 {r}" for f, r in refs)
-    elif ci_files(files):
-        ci = f"有，未引用 {NAME}"
-    else:
-        ci = "无"
-    report.facts.append(("CI", ci))
+    report.facts.append(("CI", ci_label(files, ci_refs(root, files))))
     dirty = dirty_files(root)
     if dirty is None:
         report.facts.append(("未提交改动", "无 git，无法统计"))
@@ -1169,6 +1181,84 @@ def lint_placeholders(root: Path, files: list[str]) -> list[str]:
     return found
 
 
+def confirmed_commands(root: Path) -> dict[str, list[str]] | None:
+    """AGENTS.md 已确认命令表中三道确定性检查的反引号命令；没有命令表或仍带待确认标记时返回 None。"""
+    if not (root / "AGENTS.md").is_file():
+        return None
+    text = _read(root, "AGENTS.md")
+    if UNCONFIRMED_TABLE in text:
+        return None
+    rows: dict[str, list[str]] = {}
+    for m in re.finditer(r"^\|\s*([^|\n]+?)\s*\|\s*([^|\n]+?)\s*\|", text, re.M):
+        name, cell = m.group(1).strip(), m.group(2).strip()
+        if name in CI_GATE_ROWS:
+            rows[name] = [] if "跳过" in cell else [c for c in map(str.strip, re.findall(r"`([^`]+)`", cell)) if c]
+    return rows or None
+
+
+def _workflow_has_cmd(workflows: str, cmd: str) -> bool:
+    if cmd in workflows:
+        return True
+    # 走到这里说明整段没出现：`cd dir && cmd` 与 working-directory 下只写 cmd 都算命中
+    steps = [s for s in map(str.strip, cmd.split("&&")) if s and not s.startswith("cd ")]
+    return bool(steps) and all(s in workflows for s in steps)
+
+
+def _test_covered(workflows: str, cmd: str, total: int) -> bool:
+    if _workflow_has_cmd(workflows, cmd):
+        return True
+    # 走到这里说明原文未直接命中：只有一条测试命令时，出现 pytest 即算覆盖（含 make test 这类包装）；多条并列时，pytest 只覆盖命令本身含 pytest 的那几条
+    return "pytest" in workflows and (total == 1 or "pytest" in cmd)
+
+
+def _missing_table_gates(workflows: str, table: dict[str, list[str]]) -> list[str]:
+    missing = []
+    ruff_cmds = table.get("ruff", [])
+    if ruff_cmds and "ruff" not in workflows and not all(_workflow_has_cmd(workflows, c) for c in ruff_cmds):
+        missing.append(f"缺少 ruff（命令表：{'；'.join(ruff_cmds)}）")
+    front_missing = [c for c in table.get("前端 lint", []) if not _workflow_has_cmd(workflows, c)]
+    if front_missing:
+        missing.append(f"缺少前端 lint（命令表：{'；'.join(front_missing)}）")
+    test_cmds = table.get("测试", [])
+    test_missing = [c for c in test_cmds if not _test_covered(workflows, c, len(test_cmds))]
+    if test_missing:
+        missing.append(f"缺少测试（命令表：{'；'.join(test_missing)}）")
+    return missing
+
+
+def ci_missing_gates(root: Path, files: list[str]) -> tuple[list[str], str | None]:
+    """返回 (缺项列表, 替代说明)。
+    有 GitHub Actions 工作流时核对命令表与 rulemason check，返回 (缺项列表, None)，缺项可以为空；
+    没有工作流但有其他平台 CI 配置时返回 ([], 说明)；
+    没有任何 CI 配置时返回 (单行提醒, None)。"""
+    workflow_files = ci_files(files)
+    if not workflow_files:
+        if OTHER_CI_FILES & set(files):
+            return [], "检测到其他 CI 配置，仅自动巡检 GitHub Actions"
+        return ["未配置 GitHub Actions 工作流（.github/workflows/）"], None
+    workflows = "\n".join(_uncommented(_read(root, f)) for f in workflow_files)
+    table = confirmed_commands(root)
+    if table is None:
+        missing = ["缺少 ruff"] if has_python(files) and "ruff" not in workflows else []
+    else:
+        missing = _missing_table_gates(workflows, table)
+    if not is_source_repo(root) and f"{NAME} check" not in workflows:
+        missing.append(f"缺少 {NAME} check")
+    return missing, None
+
+
+def ci_version_mismatch(root: Path, files: list[str], sel: Selection) -> list[str]:
+    """CI 钉死的 rulemason 版本（去掉前导 v）与清单记录的版本不一致时逐条列出；按变量安装或无有效清单时不报。"""
+    recorded = str((sel.manifest or {}).get(NAME) or "").strip()
+    if not recorded:
+        return []
+    return [
+        f"{f} 钉 {ref}，项目记录 {recorded}"
+        for f, ref in ci_refs(root, files)
+        if ref != CI_VAR_REF and ref.removeprefix("v") != recorded
+    ]
+
+
 def audit(root: Path, files: list[str], sel: Selection, behind: list[str], since: str | None, report: Report) -> None:
     report.findings.append((f"{NAME} 版本", version_findings(sel, behind)))
     report.findings.append(("产物写法与基础版的差异", artifact_rules_diff(root)))
@@ -1184,6 +1274,12 @@ def audit(root: Path, files: list[str], sel: Selection, behind: list[str], since
         report.notes[gates] = "接入后尚未归档，无记录可查"            # 走到这里说明有归档，但都在接入当天或之前
     report.findings.append(("主规格写法", spec_writing(root, files)))
     report.findings.append(("lint 脚本为占位", lint_placeholders(root, files)))
+    ci_gates = "CI 缺少的检查"
+    missing_ci, ci_note = ci_missing_gates(root, files)
+    report.findings.append((ci_gates, missing_ci))
+    if ci_note:
+        report.notes[ci_gates] = ci_note
+    report.findings.append(("CI 钉的版本与记录不一致", ci_version_mismatch(root, files, sel)))
 
 
 # ---------- 4. 下一步与退出码 ----------

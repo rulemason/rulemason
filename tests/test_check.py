@@ -263,6 +263,136 @@ def test_ci_install_from_other_source_is_not_a_pin(joined, line):
     assert dict(report.facts)["CI"] == "有，未引用 rulemason"
 
 
+@pytest.mark.parametrize("line", [
+    'uv tool install "rulemason==$(sed -n \'s/^rulemason: *//p\' .rulemason.yaml)"',
+    "uv tool install rulemason==${{ steps.ver.outputs.v }}",
+    "uv tool install git+https://github.com/rulemason/rulemason@$RULEMASON_REF",
+    '- uses: actions/checkout@v4\n    with:\n      repository: rulemason/rulemason\n      ref: "${{ env.REF }}"',
+])
+def test_ci_variable_install_is_identified(joined, line):
+    write(joined, ".github/workflows/ci.yml", f"steps:\n  - run: {line}\n")
+    report, _ = check.collect(joined)
+    assert dict(report.facts)["CI"] == ".github/workflows/ci.yml 按变量安装"
+    assert _finding(report, "CI 钉的版本与记录不一致") == []
+
+
+@pytest.mark.parametrize(("pin", "expected"), [
+    ("uv tool install rulemason==0.8.29", [".github/workflows/ci.yml 钉 0.8.29，项目记录 0.8.30"]),
+    ("uv tool install git+https://github.com/rulemason/rulemason@v0.8.29", [".github/workflows/ci.yml 钉 v0.8.29，项目记录 0.8.30"]),
+    ("uv tool install rulemason==0.8.30", []),
+    ("uv tool install git+https://github.com/rulemason/rulemason@v0.8.30", []),
+    ('uv tool install "rulemason==$(sed -n \'s/^rulemason: *//p\' .rulemason.yaml)"', []),
+])
+def test_ci_version_mismatch_finding(joined, pin, expected):
+    _install(joined, [], version="0.8.30")
+    write(joined, ".github/workflows/ci.yml", f"steps:\n  - run: {pin}\n")
+    report, nxt = check.collect(joined)
+    assert _finding(report, "CI 钉的版本与记录不一致") == expected
+    assert check.exit_code(report) == 0 and nxt.code == "none"
+
+
+def test_ci_version_mismatch_empty_without_valid_manifest(bare):
+    write(bare, ".github/workflows/ci.yml", "steps:\n  - run: uv tool install rulemason==0.8.0\n")
+    report, _ = check.collect(bare)
+    assert _finding(report, "CI 钉的版本与记录不一致") == []
+
+
+CONFIRMED_TABLE = """
+本项目命令表：
+
+| 名称 | 命令 |
+|---|---|
+| 判断 | 可选，未启用 |
+| ruff | `uv run ruff check .` |
+| 测试 | `uv run pytest` |
+| 前端 lint | `cd web && pnpm run lint` |
+| 文案检查 | 可选，未启用 |
+"""
+
+
+def test_ci_missing_gates_reports_each_missing_check(joined):
+    write(joined, "AGENTS.md", AGENTS_OK + CONFIRMED_TABLE)
+    write(joined, ".github/workflows/ci.yml", "steps:\n  - run: python3 -m unittest discover -s infra/scripts\n")
+    report, nxt = check.collect(joined)
+    assert _finding(report, "CI 缺少的检查") == [
+        "缺少 ruff（命令表：uv run ruff check .）",
+        "缺少前端 lint（命令表：cd web && pnpm run lint）",
+        "缺少测试（命令表：uv run pytest）",
+        "缺少 rulemason check",
+    ]
+    assert check.exit_code(report) == 0 and nxt.line == "日常巡检：一切一致"
+
+
+def test_ci_missing_gates_passes_when_covered_or_wrapped(joined):
+    write(joined, "AGENTS.md", AGENTS_OK + CONFIRMED_TABLE.replace("`uv run pytest`", "`make test`"))
+    write(
+        joined,
+        ".github/workflows/ci.yml",
+        "steps:\n  - run: uv run ruff check .\n  - working-directory: web\n    run: pnpm run lint\n"
+        "  - run: pytest\n  - run: rulemason check\n",
+    )
+    report, _ = check.collect(joined)
+    assert _finding(report, "CI 缺少的检查") == []
+
+
+def test_ci_missing_gates_mixed_tests_do_not_let_pytest_hide_frontend_test(joined):
+    table = CONFIRMED_TABLE.replace("`uv run pytest`", "`uv run pytest`；`cd web && pnpm test`")
+    write(joined, "AGENTS.md", AGENTS_OK + table)
+    write(
+        joined,
+        ".github/workflows/ci.yml",
+        "steps:\n  - run: ruff check .\n  - run: pnpm run lint\n  - run: pytest\n  - run: rulemason check\n",
+    )
+    report, _ = check.collect(joined)
+    assert _finding(report, "CI 缺少的检查") == ["缺少测试（命令表：cd web && pnpm test）"]
+
+
+def test_ci_missing_gates_without_github_workflows_or_with_other_ci(joined):
+    report, nxt = check.collect(joined)
+    assert _finding(report, "CI 缺少的检查") == ["未配置 GitHub Actions 工作流（.github/workflows/）"]
+    assert check.exit_code(report) == 0 and nxt.code == "none"
+
+    write(joined, ".gitlab-ci.yml", "test:\n  script: pytest\n")
+    report_other, nxt_other = check.collect(joined)
+    text = check.render(joined, report_other, nxt_other)
+    assert _finding(report_other, "CI 缺少的检查") == []
+    assert "- CI 缺少的检查：检测到其他 CI 配置，仅自动巡检 GitHub Actions" in text
+    assert check.exit_code(report_other) == 0 and nxt_other.code == "none"
+
+
+def test_source_repo_ci_gates_are_consistent():
+    report, _ = check.collect(shared.SOURCE_ROOT)
+    assert _finding(report, "CI 缺少的检查") == []
+    assert _finding(report, "CI 钉的版本与记录不一致") == []
+
+
+def test_ci_missing_gates_falls_back_to_python_ruff_without_confirmed_table(joined):
+    unconfirmed = CONFIRMED_TABLE.replace("本项目命令表：", "本项目命令表（自动识别，请确认）：")
+    write(joined, "AGENTS.md", AGENTS_OK + unconfirmed)
+    write(joined, ".github/workflows/ci.yml", "steps:\n  - run: echo ok\n")
+    report, _ = check.collect(joined)
+    assert _finding(report, "CI 缺少的检查") == ["缺少 ruff", "缺少 rulemason check"]
+
+
+def test_ci_ignores_commented_lines_and_requires_all_chained_steps(joined):
+    _install(joined, [], version="0.8.30")
+    table = CONFIRMED_TABLE.replace("`cd web && pnpm run lint`", "`cd web && pnpm eslint . && pnpm tsc --noEmit`")
+    write(joined, "AGENTS.md", AGENTS_OK + table)
+    write(
+        joined,
+        ".github/workflows/ci.yml",
+        "steps:\n  # - run: uv tool install rulemason==0.8.29\n  # - run: uv run pytest\n"
+        '  - run: uv tool install "rulemason==$(sed -n \'s/^rulemason: *//p\' .rulemason.yaml)"\n'
+        "  - run: uv run ruff check .\n  - run: pnpm tsc --noEmit\n  - run: rulemason check\n",
+    )
+    report, _ = check.collect(joined)
+    assert _finding(report, "CI 钉的版本与记录不一致") == []
+    assert _finding(report, "CI 缺少的检查") == [
+        "缺少前端 lint（命令表：cd web && pnpm eslint . && pnpm tsc --noEmit）",
+        "缺少测试（命令表：uv run pytest）",
+    ]
+
+
 def test_uncommitted_new_files_are_seen(bare):
     write(bare, "ruff.toml", 'extend = ".rulemason/lint/ruff-base.toml"\n')      # 新建未提交
     report, _ = check.collect(bare)
