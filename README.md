@@ -57,9 +57,9 @@ rulemason init               # 2. 在项目根目录运行：勾选你用的 AI 
 之后照常开发。走 OpenSpec 时，关卡由 AI 按规矩执行，不用记命令：
 
 ```txt
-/opsx:propose 功能名         # 写方案（Cursor、OpenCode 里是 /opsx-propose；Codex 是 $openspec-propose）
-/opsx:apply 功能名           # 写代码，写完自动精简、审查、lint、测试
-/opsx:archive 功能名         # 归档
+/openspec-propose 功能名         # 写方案（Claude Code、Cursor、OpenCode；Codex 是 $openspec-propose）
+/openspec-apply-change 功能名   # 写代码，写完自动精简、审查、lint、测试
+/openspec-archive-change 功能名 # 归档
 ```
 
 `init` 只写计划里列出的文件，不提交、不推送。结尾会给出 `check` 的结论、这次改了哪些文件、还要你处理的事，以及下一步。
@@ -94,10 +94,10 @@ flowchart TB
   end
   subgraph plan["方案"]
     direction LR
-    A["/opsx:propose<br/>写方案"] --> B{"判断方案<br/>有 key 才用 Jev"}
+    A["/openspec-propose<br/>写方案"] --> B{"判断方案<br/>有 key 才用 Jev"}
     B -- 格式问题 --> A
     B -- 碰到红线 --> U["停下问你"]
-    B -- 通过 --> C["/opsx:apply<br/>写代码前再查一次<br/>有 key 才用 Jev"]
+    B -- 通过 --> C["/openspec-apply-change<br/>写代码前再查一次<br/>有 key 才用 Jev"]
     B -- 无 key --> N["不调用 Jev<br/>格式在本机，其余待人工<br/>--lint-only 只查格式"]
   end
   subgraph build["写代码与自动检查"]
@@ -106,7 +106,7 @@ flowchart TB
   end
   subgraph finish["收尾归档"]
     direction LR
-    I["前端 lint"] --> J["文案检查（需开启判断）<br/>长文案：Jev（需 key）"] --> K["写检查记录<br/>verification.md"] --> L["/opsx:archive<br/>归档"]
+    I["前端 lint"] --> J["文案检查（需开启判断）<br/>长文案：Jev（需 key）"] --> K["写检查记录<br/>verification.md"] --> L["/openspec-archive-change<br/>归档"]
   end
   rules --> plan
   rules --> build
@@ -115,7 +115,7 @@ flowchart TB
   build --> finish
 ```
 
-<!-- TODO R3: recording of /opsx:apply running simplify, review, ruff, and tests, plus verification.md. -->
+<!-- TODO R3: recording of /openspec-apply-change running simplify, review, ruff, and tests, plus verification.md. -->
 
 - **自动精简**：只动这次改动里的重复、死代码、多余抽象和过于复杂的逻辑，需求、对外行为和接口保持不变。Claude Code 里这一步用它自带的 `/simplify`。
 - **独立审查**：审查者拿不到文件和命令，只看交给它的改动和方案，从需求符合、正确性、安全、代码质量、测试、改动是否干净六个方面逐项给出结论。必须修的问题，以及改动范围内能安全修的意见，会自动修好再审，最多两轮。两轮后还有必须修的，就停下来说明。不把逐条审代码交给你。
@@ -147,12 +147,12 @@ flowchart TB
 
 | 工具 | 读规矩的入口 | `/rulemason` skill | OpenSpec 命令 |
 |---|---|---|---|
-| Claude Code | `CLAUDE.md`（引用 `AGENTS.md` 和规矩副本） | `.claude/skills/rulemason/` | `/opsx:propose`、`/opsx:apply`、`/opsx:archive` |
-| Cursor | `AGENTS.md` | `.agents/skills/rulemason/` | `/opsx-propose`、`/opsx-apply`、`/opsx-archive` |
+| Claude Code | `CLAUDE.md`（引用 `AGENTS.md` 和规矩副本） | `.claude/skills/rulemason/` | `/openspec-propose`、`/openspec-apply-change`、`/openspec-archive-change` |
+| Cursor | `AGENTS.md` | `.agents/skills/rulemason/` | `/openspec-propose`、`/openspec-apply-change`、`/openspec-archive-change` |
 | Codex | `AGENTS.md` | `.agents/skills/rulemason/` | `$openspec-propose`、`$openspec-apply-change`、`$openspec-archive-change` |
-| OpenCode | `opencode.jsonc` 的 `instructions` | `.agents/skills/rulemason/`（不在 `/` 列表里时，对它说“用 rulemason skill”） | `/opsx-propose`、`/opsx-apply`、`/opsx-archive` |
+| OpenCode | `opencode.jsonc` 的 `instructions` | `.agents/skills/rulemason/`（不在 `/` 列表里时，对它说“用 rulemason skill”） | `/openspec-propose`、`/openspec-apply-change`、`/openspec-archive-change` |
 
-OpenSpec 的命令由 `openspec init` 生成，不同版本的文件名以它写出的为准。上表里 Claude Code 用冒号，Cursor 和 OpenCode 用连字符；Codex 只生成 skill，用 `$` 加上 skill 名。Claude Code 的冒号命令可以在本仓库的 `.claude/commands/opsx/` 里看到。
+OpenSpec 的命令由 `openspec init` 生成，不同版本的文件名以它写出的为准。OpenSpec 2.0 里，Claude Code、Cursor、OpenCode 用技能名，例如 `/openspec-propose`；Codex 用 `$` 加上技能名。本仓库的技能在 `.agents/skills/`，Claude Code 的 `.claude/skills/` 链到同一份。
 
 ## 让你放心的设计
 

@@ -59,9 +59,9 @@ This sets up the current directory. To set up another directory, run `rulemason 
 After that, develop as usual. On the OpenSpec path the AI runs the checkpoints from the rules, so you do not have to remember the commands:
 
 ```txt
-/opsx:propose <name>         # write the plan (Cursor and OpenCode: /opsx-propose; Codex: $openspec-propose)
-/opsx:apply <name>           # write the code, then simplify, review, lint, and test
-/opsx:archive <name>         # archive
+/openspec-propose <name>         # write the plan (Claude Code, Cursor, OpenCode; Codex: $openspec-propose)
+/openspec-apply-change <name>   # write the code, then simplify, review, lint, and test
+/openspec-archive-change <name> # archive
 ```
 
 `init` writes only the files in the plan. It does not commit or push. At the end it prints the `check` result, the files it changed, anything you still have to handle, and the next step.
@@ -96,10 +96,10 @@ flowchart TB
   end
   subgraph plan["Plan"]
     direction LR
-    A["/opsx:propose<br/>write the plan"] --> B{"judge the plan<br/>Jev only with a key"}
+    A["/openspec-propose<br/>write the plan"] --> B{"judge the plan<br/>Jev only with a key"}
     B -- format issue --> A
     B -- red line --> U["stop and ask you"]
-    B -- pass --> C["/opsx:apply<br/>check again before code<br/>Jev only with a key"]
+    B -- pass --> C["/openspec-apply-change<br/>check again before code<br/>Jev only with a key"]
     B -- no key --> N["Jev is not called<br/>local format check; rest is manual<br/>--lint-only is format only"]
   end
   subgraph build["Write code and check it"]
@@ -108,7 +108,7 @@ flowchart TB
   end
   subgraph finish["Finish and archive"]
     direction LR
-    I["frontend lint"] --> J["copy check (needs judgment)<br/>long copy: Jev (needs a key)"] --> K["write verification.md"] --> L["/opsx:archive"]
+    I["frontend lint"] --> J["copy check (needs judgment)<br/>long copy: Jev (needs a key)"] --> K["write verification.md"] --> L["/openspec-archive-change"]
   end
   rules --> plan
   rules --> build
@@ -117,7 +117,7 @@ flowchart TB
   build --> finish
 ```
 
-<!-- TODO R3: recording of /opsx:apply running simplify, review, ruff, and tests, plus verification.md. -->
+<!-- TODO R3: recording of /openspec-apply-change running simplify, review, ruff, and tests, plus verification.md. -->
 
 - **Simplify.** Only duplication, dead code, extra abstraction, and overly complex logic in this change. Requirements, observable behavior, and APIs stay the same. On Claude Code this step uses its built-in `/simplify`.
 - **Independent review.** The reviewer gets no files and no commands. It only sees the change and the plan it was given, and it reports on six points: requirements, correctness, security, code quality, tests, and whether the diff is clean. Must-fix issues, and comments that can be fixed safely inside the change, are fixed and reviewed again, for at most two rounds. If a must-fix issue is still there after that, the work stops and the remaining items are reported. You are not asked to review the code line by line.
@@ -149,12 +149,12 @@ In `AGENTS.md` and `CLAUDE.md`, rulemason owns only the text between `<!-- rulem
 
 | Tool | Where it reads the rules | `/rulemason` skill | OpenSpec commands |
 |---|---|---|---|
-| Claude Code | `CLAUDE.md` (which points at `AGENTS.md` and the rule copies) | `.claude/skills/rulemason/` | `/opsx:propose`, `/opsx:apply`, `/opsx:archive` |
-| Cursor | `AGENTS.md` | `.agents/skills/rulemason/` | `/opsx-propose`, `/opsx-apply`, `/opsx-archive` |
+| Claude Code | `CLAUDE.md` (which points at `AGENTS.md` and the rule copies) | `.claude/skills/rulemason/` | `/openspec-propose`, `/openspec-apply-change`, `/openspec-archive-change` |
+| Cursor | `AGENTS.md` | `.agents/skills/rulemason/` | `/openspec-propose`, `/openspec-apply-change`, `/openspec-archive-change` |
 | Codex | `AGENTS.md` | `.agents/skills/rulemason/` | `$openspec-propose`, `$openspec-apply-change`, `$openspec-archive-change` |
-| OpenCode | `instructions` in `opencode.jsonc` | `.agents/skills/rulemason/` (if it is not in the `/` list, say “use the rulemason skill”) | `/opsx-propose`, `/opsx-apply`, `/opsx-archive` |
+| OpenCode | `instructions` in `opencode.jsonc` | `.agents/skills/rulemason/` (if it is not in the `/` list, say “use the rulemason skill”) | `/openspec-propose`, `/openspec-apply-change`, `/openspec-archive-change` |
 
-`openspec init` generates these commands, and the filenames it writes win if a version differs. In the table above, Claude Code uses a colon, and Cursor and OpenCode use a hyphen. Codex only gets skills, invoked with `$` plus the skill name. The colon commands for Claude Code are in this repo at `.claude/commands/opsx/`.
+`openspec init` generates these commands, and the filenames it writes win if a version differs. As of OpenSpec 2.0, Claude Code, Cursor, and OpenCode use the skill name, for example `/openspec-propose`. Codex uses `$` plus the skill name. The skills in this repo live in `.agents/skills/`; Claude Code reaches the same files through `.claude/skills/`.
 
 ## Designed so you can trust it
 

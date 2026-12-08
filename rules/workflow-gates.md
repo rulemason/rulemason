@@ -8,7 +8,7 @@
 
 ## 方案刚写完时
 
-经 `/opsx:continue`、`/opsx:ff`、`/opsx:propose`，或在 explore 模式手写出 proposal / design 之后：
+经 continue、ff、propose，或在 explore 模式手写出 proposal / design 之后：
 
 1. 运行命令表的「判断」。
 2. 格式类 block（`lint/design`，含决策缺否决理由、Risks 格式、缺回滚说明；以及 `proposal-states-non-goals`）是起草失误：自己改好产物再跑一次。
