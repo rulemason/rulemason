@@ -12,11 +12,10 @@ from rulemason import banner, init, shared
 
 LOGO_CHARS = set("█▀▄")
 ICON_ROWS = 10                       # 20 行像素合成 10 行字符
-WORDMARK_LINE = ICON_ROWS + 1        # 图标下空一行，再是字标
 
 
 def _render(width: int = 80, color: bool = True, unicode_ok: bool = True) -> str:
-    return banner.render("9.9.9", banner.INIT_FOOTER, width, color, unicode_ok)
+    return banner.render("9.9.9", banner.INIT_FOOTER, width, color, unicode_ok, unicode_ok)
 
 
 def _visible(line: str) -> str:
@@ -26,76 +25,111 @@ def _visible(line: str) -> str:
 
 # ---------- 1. 渲染与降级 ----------
 
-def test_full_banner_has_icon_sky_blue_logo_and_three_things():
-    text = _render()
+def test_wide_card_puts_icon_left_of_slogan():
+    text = _render(width=100)
     lines = text.splitlines()
-    assert lines[:ICON_ROWS] == banner._icon_lines(True) and lines[ICON_ROWS] == ""
-    wordmark = lines[WORDMARK_LINE]
-    assert wordmark.startswith(f"\033[{banner.SKY}m█▀▀█") and "█▀▄▀█" in wordmark
-    assert _visible(lines[WORDMARK_LINE + 2]).endswith("▀  ▀  9.9.9")
-    assert max(len(_visible(s)) for s in lines[:WORDMARK_LINE + 3]) <= banner.MIN_WIDTH
-    for word in (banner.SLOGAN, "只管三件事：", "写之前，先读项目的规则", "先列计划，你确认后才写入。"):
+    assert _visible(lines[0]).startswith("╭") and _visible(lines[-1]).startswith("╰")
+    assert {banner._cols(_visible(line)) for line in lines} == {banner.card_columns("9.9.9")}
+    slogan = next(_visible(line) for line in lines if banner.SLOGAN in line)
+    plan = next(_visible(line) for line in lines if "先列出计划" in line)
+    slogan_at = banner._cols(slogan[:slogan.index(banner.SLOGAN)])
+    plan_at = banner._cols(plan[:plan.index("先列出计划")])
+    assert slogan_at > banner.ICON_COLS and plan_at == slogan_at
+    assert "█▀▀█ █  █ █    █▀▀▀" not in _visible(text)
+    assert "只管三件事" not in text and "常用命令" not in text
+    for word in ("这次会选工具，放好规则和入口", "补齐 lint 与方案写法。", "先列出计划，你确认后才写入。"):
         assert word in text
 
 
 def test_icon_is_ten_rows_within_26_cols():
-    assert len(banner.ICON) == 20 and {len(row) for row in banner.ICON} == {26}
+    assert len(banner.ICON) == ICON_ROWS * 2 and {len(row) for row in banner.ICON} == {banner.ICON_COLS}
     icon = banner._icon_lines(False)
-    assert len(icon) == ICON_ROWS and max(len(s) for s in icon) <= 26
+    assert len(icon) == ICON_ROWS and max(len(s) for s in icon) <= banner.ICON_COLS
     assert not set("".join(icon)) - (LOGO_CHARS | {" "})
 
 
 def test_icon_colors_horse_sky_and_rabbit_pink():
-    lines = _render().splitlines()[:ICON_ROWS]
+    rendered = _render(width=100)
+    lines = banner._icon_lines(True)
+    assert all(any(row in line for line in rendered.splitlines()) for row in lines)
     icon = "\n".join(lines)
-    assert f"\033[{banner.SKY}m█" in icon                                   # 马身与字标同色
+    assert f"\033[{banner.SKY}m█" in icon                                   # 马身天空蓝
     colors = set(re.findall(r"[34]8;5;(\d+)", icon))
     assert "\033[38;5;211m█" in icon                                       # 兔身樱粉
     assert "168" in colors                                                 # 兔的阴影深一档
     assert "231" not in colors                                             # 白色在浅底终端上看不见
-    assert f"48;5;{banner.SKY_NUM}" in icon                                 # 兔的阴影压在马身上：马做背景
+    assert f"48;5;{banner.SKY_NUM}" in icon                                 # 两种颜色叠在一个字符上：下像素做背景
     for line in lines:
         assert not set(re.sub(r"\033\[[\d;]+m.\033\[0m", "", line)) - {" "}     # 每个有像素的格子都带颜色
 
 
-@pytest.mark.parametrize(("top", "bottom", "color", "expected"), [
-    (None, None, True, " "),
-    ("117", None, True, "\033[38;5;117m▀\033[0m"),
-    (None, "211", True, "\033[38;5;211m▄\033[0m"),
-    ("211", "211", True, "\033[38;5;211m█\033[0m"),
-    ("74", "117", True, "\033[38;5;74;48;5;117m▀\033[0m"),                 # 两种颜色：上做前景、下做背景
-    ("74", "117", False, "█"),                                             # 无颜色时两种颜色也不丢像素
-    ("117", None, False, "▀"),
-])
-def test_cell_merges_two_pixels(top, bottom, color, expected):
-    assert banner._cell(top, bottom, color) == expected
-
-
-def test_accent_color_marks_labels_commands_and_prompt():
-    init_text = _render()
+def test_accent_color_marks_name_commands_and_prompt():
+    init_text = _render(width=100)
+    assert f"\033[{banner.SKY_BOLD}mrulemason" in init_text
     assert f"\033[{banner.BOLD}m{banner.SLOGAN}" in init_text
-    assert f"  \033[{banner.SKY_BOLD}m读\033[0m  写之前" in init_text                # 三件事的说明是正文，不加暗色
     assert f"\033[{banner.DIM}m9.9.9" in init_text
-    assert f"\033[{banner.SKY}m先列计划，你确认后才写入。" in init_text
-    commands = banner.render("9.9.9", banner.COMMANDS_FOOTER, 80, True, True)
-    init_label = "rulemason init".ljust(banner._CMD_WIDTH)
-    assert f"\033[{banner.SKY}m{init_label}\033[0m初始化" in commands
+    assert f"\033[{banner.SKY}m先列出计划，你确认后才写入。" in init_text
+    commands = banner.render("9.9.9", banner.COMMANDS_FOOTER, 100, True, True, True)
+    visible = _visible(commands)
+    init_row = next(line for line in visible.splitlines() if "rulemason init" in line)
+    check_row = next(line for line in visible.splitlines() if "rulemason result-check" in line)
+    assert init_row.index("接入项目") < init_row.index("rulemason init")
+    init_at = banner._cols(init_row[:init_row.index("rulemason init")])
+    check_at = banner._cols(check_row[:check_row.index("rulemason result-check")])
+    assert init_at == check_at
+    assert f"\033[{banner.SKY}mrulemason init" in commands
 
 
 def test_no_color_has_no_escape():
-    text = _render(color=False)
+    text = _render(width=100, color=False)
     assert "\033" not in text
-    lines = text.splitlines()
-    assert lines[:ICON_ROWS] == banner._icon_lines(False)                  # 单色下图标仍在
-    assert lines[WORDMARK_LINE].startswith("█▀▀█ █  █ █    █▀▀▀ █▀▄▀█")
+    icon = banner._icon_lines(False)
+    assert all(any(row in line for line in text.splitlines()) for row in icon)     # 单色下图标仍在卡片里
 
 
 @pytest.mark.parametrize(("width", "unicode_ok"), [(59, True), (80, False)])
 def test_narrow_or_non_unicode_drops_logo(width, unicode_ok):
     text = _render(width, color=False, unicode_ok=unicode_ok)
     assert not LOGO_CHARS & set(text)
+    assert "╭" not in text
     assert text.splitlines()[0] == "rulemason 9.9.9"
-    assert banner.SLOGAN in text
+    assert text.count("rulemason 9.9.9") == 1
+    for word in (banner.SLOGAN, "这次会选工具，放好规则和入口", "补齐 lint 与方案写法。", "先列出计划，你确认后才写入。"):
+        assert word in text
+    assert "常用命令" not in text
+
+
+def test_wide_terminal_without_box_chars_stacks_icon():
+    text = banner.render("9.9.9", banner.INIT_FOOTER, 100, False, True, False)
+    assert text.splitlines()[:ICON_ROWS] == banner._icon_lines(False)
+    assert "╭" not in text and banner.SLOGAN in text
+
+
+def test_show_stacks_when_box_cannot_be_encoded(monkeypatch):
+    out = _Tty(True)
+    monkeypatch.setattr(banner.sys, "stdout", out)
+    monkeypatch.setattr(banner, "_can_draw_blocks", lambda: True)
+    monkeypatch.setattr(banner, "_can_draw_box", lambda: False)
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.setenv("COLUMNS", "120")
+    banner.show(banner.INIT_FOOTER)
+    text = out.getvalue()
+    assert "╭" not in text and banner._icon_lines(False)[0] in text
+
+
+def test_narrow_commands_keep_labels():
+    text = banner.render("9.9.9", banner.COMMANDS_FOOTER, 59, False, True, False)
+    assert "常用命令" not in text and "╭" not in text
+    for label in ("接入项目", "只检查，不改文件", "同步新版规则", "检查运行记录", "配置本机 Jev 密钥", "查看全部命令"):
+        assert label in text
+
+
+def test_medium_width_stacks_icon_without_box():
+    assert banner.card_columns("9.9.9") > banner.MIN_WIDTH
+    text = _render(width=banner.MIN_WIDTH, color=False)
+    lines = text.splitlines()
+    assert lines[:ICON_ROWS] == banner._icon_lines(False)
+    assert "╭" not in text and banner.SLOGAN in text and "只管三件事" not in text
 
 
 # ---------- 2. 显示条件 ----------
@@ -139,7 +173,7 @@ def test_show_draws_logo_in_wide_utf8_terminal(monkeypatch):
     monkeypatch.delenv("NO_COLOR", raising=False)
     monkeypatch.setenv("COLUMNS", "120")
     banner.show(banner.INIT_FOOTER)
-    assert out.getvalue().startswith("\n" + banner._icon_lines(True)[0])     # 图标上方留一行空行
+    assert _visible(out.getvalue().splitlines()[1]).startswith("╭")          # 图标在卡片里，上方留一行空行
 
 
 @pytest.mark.parametrize("ansi_ok", [True, False])
@@ -241,26 +275,29 @@ def stop_after_banner(monkeypatch):
 def test_interactive_init_shows_banner_first(tmp_path, stop_after_banner, capsys):
     assert init.run(tmp_path, None, False) == 1
     out = capsys.readouterr().out
-    assert out.index("只管三件事") < out.index("停在预检")
+    assert banner.SLOGAN in out and out.index(banner.SLOGAN) < out.index("停在预检")
+    assert "只管三件事" not in out
 
 
 def test_init_with_piped_output_hides_banner(tmp_path, stop_after_banner, monkeypatch, capsys):
     monkeypatch.setattr(banner, "interactive", lambda: False)     # 标准输入是终端，输出被管道接走
     assert init.run(tmp_path, None, False) == 1
-    assert "只管三件事" not in capsys.readouterr().out
+    assert banner.SLOGAN not in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(("yes", "plan_only"), [(True, False), (False, True)])
 def test_init_with_yes_or_plan_hides_banner(tmp_path, stop_after_banner, capsys, yes, plan_only):
     assert init.run(tmp_path, "claude", yes, plan_only) == 1
-    assert "只管三件事" not in capsys.readouterr().out
+    assert banner.SLOGAN not in capsys.readouterr().out
 
 
 def test_bare_command_in_terminal_shows_commands(monkeypatch, capsys):
     monkeypatch.setattr(banner, "interactive", lambda: True)
     assert run_cli() == 0
     out = capsys.readouterr().out
-    assert "只管三件事" in out and "rulemason init" in out and "rulemason --help" in out
+    assert banner.SLOGAN in out and "rulemason init" in out and "rulemason --help" in out
+    row = next(line for line in _visible(out).splitlines() if "rulemason init" in line)
+    assert row.index("接入项目") < row.index("rulemason init")
 
 
 def test_bare_command_in_script_keeps_usage_error(monkeypatch, capsys):
@@ -271,5 +308,5 @@ def test_bare_command_in_script_keeps_usage_error(monkeypatch, capsys):
 
 
 def test_commands_footer_lists_key():
-    assert ("rulemason key", "配置判断用的 Jev key（本机一次）") in banner.COMMANDS
-    assert "rulemason key" in banner.render("9.9.9", banner.COMMANDS_FOOTER, 80, False, True)
+    assert ("rulemason key", "配置本机 Jev 密钥") in banner.COMMANDS
+    assert "rulemason key" in banner.render("9.9.9", banner.COMMANDS_FOOTER, 80, False, True, True)
