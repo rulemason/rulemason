@@ -1003,15 +1003,50 @@ def test_first_run_checks_nothing_and_marks_detected(project, monkeypatch):
     (project / ".claude").mkdir()
     seen = _fake_select(monkeypatch, [1, 3])
     assert init.choose_tools(project, None, None) == ["claude", "codex"]
-    assert seen["checked"] == [False, False, False, False]
-    assert seen["notes"] == ["", "检测到", "", ""]
+    assert seen["checked"] == [False, False, False, False, False]
+    assert seen["notes"] == ["", "检测到", "", "", ""]
 
 
 def test_rerun_prechecks_recorded_tools(project, monkeypatch):
     (project / ".claude").mkdir()
     seen = _fake_select(monkeypatch, [1])
     assert init.choose_tools(project, {"tools": ["claude", "cursor"]}, None) == ["claude"]
-    assert seen["checked"] == [False, True, True, False] and seen["notes"] == ["", "", "", ""]
+    assert seen["checked"] == [False, True, True, False, False] and seen["notes"] == ["", "", "", "", ""]
+
+
+def test_antigravity_only_writes_shared_skill(project):
+    assert _init(project, "antigravity") == 0
+    assert (project / ".agents/skills/rulemason/SKILL.md").is_file()
+    assert not (project / "CLAUDE.md").exists()
+    assert not (project / "opencode.jsonc").exists()
+    recorded = yaml.safe_load((project / ".rulemason.yaml").read_text(encoding="utf-8"))
+    assert recorded["tools"] == ["antigravity"]
+
+
+def test_dropping_antigravity_as_last_agents_tool_removes_skill(project):
+    assert _init(project, "claude,antigravity") == 0
+    assert (project / ".agents/skills/rulemason/SKILL.md").is_file()
+    assert _init(project, "claude") == 0
+    assert not (project / ".agents/skills/rulemason").exists()
+    assert (project / ".claude/skills/rulemason/SKILL.md").is_file()
+
+
+def test_dropping_antigravity_keeps_skill_while_cursor_remains(project):
+    assert _init(project, "cursor,antigravity") == 0
+    skill = project / ".agents/skills/rulemason/SKILL.md"
+    assert skill.is_file()
+    assert _init(project, "cursor") == 0
+    assert skill.is_file()
+    recorded = yaml.safe_load((project / ".rulemason.yaml").read_text(encoding="utf-8"))
+    assert recorded["tools"] == ["cursor"]
+
+
+def test_agents_dir_marks_codex_not_antigravity(project, monkeypatch):
+    (project / ".agents").mkdir()
+    seen = _fake_select(monkeypatch, [3])
+    assert init.choose_tools(project, None, None) == ["codex"]
+    assert seen["notes"] == ["", "", "", "检测到", ""]
+    assert seen["labels"][4].startswith("Antigravity")
 
 
 def test_cancelling_selector_writes_nothing(project, tty, monkeypatch, capsys):

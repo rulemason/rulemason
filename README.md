@@ -12,7 +12,7 @@
 
 用 AI 写代码很快，难的是几个月以后。功能一个个加上去，代码越堆越多，写法越来越绕：同一段逻辑复制了好几份，没人调用的函数和参数留在原处，为了“以后可能用到”套了一层又一层抽象。到最后，连工程师自己都很难看懂，读起来完全不像人写的代码。出了问题不好查，想整理成材料拿出去也拿不出手。
 
-**rulemason 是给 AI 编码工具定的一套规矩，外加每次改动都要过的关卡。** 支持 Claude Code、Cursor、Codex、OpenCode。规矩写在项目里，AI 写方案、写代码、写文档时照着做；写完代码，关卡会让 AI 先精简、请一个独立的审查者看一遍，再跑 lint 和测试，过了关才算完成。
+**rulemason 是给 AI 编码工具定的一套规矩，外加每次改动都要过的关卡。** 支持 Claude Code、Cursor、Codex、OpenCode、Antigravity。规矩写在项目里，AI 写方案、写代码、写文档时照着做；写完代码，关卡会让 AI 先精简、请一个独立的审查者看一遍，再跑 lint 和测试，过了关才算完成。
 
 ### 我为什么做这个
 
@@ -44,7 +44,7 @@ uv tool install rulemason    # 1. 每台机器装一次
 rulemason init               # 2. 在项目根目录运行：勾选你用的 AI 工具，看一眼计划，确认后写入
 ```
 
-默认接入当前目录。目录不对时写成 `rulemason init <项目根>`。终端不能提问时要同时带上工具和确认：`rulemason init --tools claude,cursor --yes`。工具 id 是 `opencode`、`claude`、`cursor`、`codex`。
+默认接入当前目录。目录不对时写成 `rulemason init <项目根>`。终端不能提问时要同时带上工具和确认：`rulemason init --tools claude,cursor --yes`。工具 id 是 `opencode`、`claude`、`cursor`、`codex`、`antigravity`。
 
 ```txt
 /rulemason                   # 3. 在 AI 工具里运行一次：核对项目简介、确认红线和命令表
@@ -135,7 +135,7 @@ flowchart TB
 | `.rulemason/result-check/` | 文案和文档检查的预设（只在第一次写入，不覆盖你改过的） |
 | `AGENTS.md` | 项目简介、红线、命令表，以及指向规矩的标记块 |
 | `CLAUDE.md` | 选了 Claude Code 时生成 |
-| `.claude/skills/rulemason/`、`.agents/skills/rulemason/` | `/rulemason` 这个 skill。Cursor、Codex、OpenCode 共用 `.agents/` 那一份 |
+| `.claude/skills/rulemason/`、`.agents/skills/rulemason/` | `/rulemason` 这个 skill。Cursor、Codex、OpenCode、Antigravity 共用 `.agents/` 那一份 |
 | `opencode.jsonc` | 选了 OpenCode、而且项目里还没有 OpenCode 配置时生成；已有配置就只补上缺的引用 |
 | `ruff.toml` 等 lint 配置 | 新建，或在你已有的配置里补上继承 |
 | `openspec/config.yaml`、`openspec/specs/workflow-gates/spec.md` | 有 OpenSpec 时补上方案写法规则和关卡说明 |
@@ -151,8 +151,9 @@ flowchart TB
 | Cursor | `AGENTS.md` | `.agents/skills/rulemason/` | `/openspec-propose`、`/openspec-apply-change`、`/openspec-archive-change` |
 | Codex | `AGENTS.md` | `.agents/skills/rulemason/` | `$openspec-propose`、`$openspec-apply-change`、`$openspec-archive-change` |
 | OpenCode | `opencode.jsonc` 的 `instructions` | `.agents/skills/rulemason/`（不在 `/` 列表里时，对它说“用 rulemason skill”） | `/openspec-propose`、`/openspec-apply-change`、`/openspec-archive-change` |
+| Antigravity | `AGENTS.md` | `.agents/skills/rulemason/` | `/openspec-propose`、`/openspec-apply-change`、`/openspec-archive-change` |
 
-OpenSpec 的命令由 `openspec init` 生成，不同版本的文件名以它写出的为准。OpenSpec 2.0 里，Claude Code、Cursor、OpenCode 用技能名，例如 `/openspec-propose`；Codex 用 `$` 加上技能名。本仓库的技能在 `.agents/skills/`，Claude Code 的 `.claude/skills/` 链到同一份。
+OpenSpec 的命令由 `openspec init` 生成，不同版本的文件名以它写出的为准。OpenSpec 2.0 里，Claude Code、Cursor、OpenCode、Antigravity 用技能名，例如 `/openspec-propose`；Codex 用 `$` 加上技能名。本仓库的技能在 `.agents/skills/`，Claude Code 的 `.claude/skills/` 链到同一份。
 
 ## 让你放心的设计
 

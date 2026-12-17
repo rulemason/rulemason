@@ -14,7 +14,7 @@
 
 Writing code with AI is fast. The hard part comes months later. Features pile up, and the code gets harder to follow: the same logic is copied several times, functions and parameters nobody calls stay where they are, and “we might need this later” adds another layer of abstraction. In the end even the engineers struggle to read it. It no longer looks like code a person wrote. Bugs are hard to trace, and the result is awkward to turn into material you would show someone else.
 
-**rulemason is a set of rules for AI coding tools, plus a checkpoint after every change.** It supports Claude Code, Cursor, Codex, and OpenCode. The rules live in the project, and the AI follows them when it writes plans, code, and docs. After the code is written, the checkpoints have the AI simplify the change, ask an independent reviewer to read it, then run lint and tests. The change is done when those pass.
+**rulemason is a set of rules for AI coding tools, plus a checkpoint after every change.** It supports Claude Code, Cursor, Codex, OpenCode, and Antigravity. The rules live in the project, and the AI follows them when it writes plans, code, and docs. After the code is written, the checkpoints have the AI simplify the change, ask an independent reviewer to read it, then run lint and tests. The change is done when those pass.
 
 ### Why I built it
 
@@ -46,7 +46,7 @@ uv tool install rulemason    # 1. Once per machine
 rulemason init               # 2. In the project root: pick your AI tools, read the plan, confirm, then write
 ```
 
-This sets up the current directory. To set up another directory, run `rulemason init <project-root>`. A non-interactive terminal must pass both the tools and the confirmation: `rulemason init --tools claude,cursor --yes`. The tool ids are `opencode`, `claude`, `cursor`, and `codex`.
+This sets up the current directory. To set up another directory, run `rulemason init <project-root>`. A non-interactive terminal must pass both the tools and the confirmation: `rulemason init --tools claude,cursor --yes`. The tool ids are `opencode`, `claude`, `cursor`, `codex`, and `antigravity`.
 
 ```txt
 /rulemason                   # 3. Once inside the AI tool: check the project summary, confirm the red lines and the command table
@@ -137,7 +137,7 @@ All of these are committed with the project. Teammates, cloud agents, and CI can
 | `.rulemason/result-check/` | Presets for copy and doc checks (written only the first time; your edits are not overwritten) |
 | `AGENTS.md` | Project summary, red lines, command table, and the marked blocks that point at the rules |
 | `CLAUDE.md` | Written when Claude Code is selected |
-| `.claude/skills/rulemason/`, `.agents/skills/rulemason/` | The `/rulemason` skill. Cursor, Codex, and OpenCode share the `.agents/` copy |
+| `.claude/skills/rulemason/`, `.agents/skills/rulemason/` | The `/rulemason` skill. Cursor, Codex, OpenCode, and Antigravity share the `.agents/` copy |
 | `opencode.jsonc` | Written when OpenCode is selected and the project has no OpenCode config yet; an existing config only gains the missing references |
 | `ruff.toml` and other lint config | Created, or extended inside the config you already have |
 | `openspec/config.yaml`, `openspec/specs/workflow-gates/spec.md` | With OpenSpec: plan-writing rules and the checkpoint spec |
@@ -153,8 +153,9 @@ In `AGENTS.md` and `CLAUDE.md`, rulemason owns only the text between `<!-- rulem
 | Cursor | `AGENTS.md` | `.agents/skills/rulemason/` | `/openspec-propose`, `/openspec-apply-change`, `/openspec-archive-change` |
 | Codex | `AGENTS.md` | `.agents/skills/rulemason/` | `$openspec-propose`, `$openspec-apply-change`, `$openspec-archive-change` |
 | OpenCode | `instructions` in `opencode.jsonc` | `.agents/skills/rulemason/` (if it is not in the `/` list, say “use the rulemason skill”) | `/openspec-propose`, `/openspec-apply-change`, `/openspec-archive-change` |
+| Antigravity | `AGENTS.md` | `.agents/skills/rulemason/` | `/openspec-propose`, `/openspec-apply-change`, `/openspec-archive-change` |
 
-`openspec init` generates these commands, and the filenames it writes win if a version differs. As of OpenSpec 2.0, Claude Code, Cursor, and OpenCode use the skill name, for example `/openspec-propose`. Codex uses `$` plus the skill name. The skills in this repo live in `.agents/skills/`; Claude Code reaches the same files through `.claude/skills/`.
+`openspec init` generates these commands, and the filenames it writes win if a version differs. As of OpenSpec 2.0, Claude Code, Cursor, OpenCode, and Antigravity use the skill name, for example `/openspec-propose`. Codex uses `$` plus the skill name. The skills in this repo live in `.agents/skills/`; Claude Code reaches the same files through `.claude/skills/`.
 
 ## Designed so you can trust it
 

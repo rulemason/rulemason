@@ -25,9 +25,9 @@ MANIFEST = f".{NAME}.yaml"
 COPY_DIR = f".{NAME}"                                       # 项目内只读副本目录
 SCHEMA_VERSION = 1
 JOINED = "joined"                                           # 清单里的接入日期键：巡检只看这天之后归档的 change
-TOOL_IDS = ("opencode", "claude", "cursor", "codex")
-TOOL_LABELS = {"opencode": "OpenCode", "claude": "Claude Code", "cursor": "Cursor", "codex": "Codex"}
-AGENTS_SKILL_TOOLS = ("opencode", "cursor", "codex")         # 这三个工具都从 .agents/skills 发现 skill
+TOOL_IDS = ("opencode", "claude", "cursor", "codex", "antigravity")
+TOOL_LABELS = {"opencode": "OpenCode", "claude": "Claude Code", "cursor": "Cursor", "codex": "Codex", "antigravity": "Antigravity"}
+AGENTS_SKILL_TOOLS = ("opencode", "cursor", "codex", "antigravity")   # 这些工具都从 .agents/skills 发现 skill
 OPENCODE_SKILL_HINT = f"OpenCode 里 skill 不在 / 列表：对它说「用 {NAME} skill」"   # 跟在「运行 /rulemason」之后，init 与 check 共用
 COPIED_SHARED = (
     "rules/code-style.md",
@@ -175,7 +175,7 @@ def is_source_repo(root: Path) -> bool:
 
 
 def skill_dirs(tools: list[str]) -> list[str]:
-    """已选工具的 skill 发现路径；OpenCode、Cursor、Codex 共用一份 .agents/skills。"""
+    """已选工具的 skill 发现路径；OpenCode、Cursor、Codex、Antigravity 共用一份 .agents/skills。"""
     dirs = []
     if "claude" in tools:
         dirs.append(f".claude/skills/{NAME}")

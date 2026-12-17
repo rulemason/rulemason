@@ -156,6 +156,12 @@ def test_selected_cursor_does_not_require_unselected_adapters(joined):
     assert check.check_tool_entries(joined, shared.list_files(joined), ["cursor"]) == []
 
 
+def test_selected_antigravity_missing_skill_is_reported(joined):
+    write(joined, ".rulemason.yaml", f"version: 1\nrulemason: {__version__}\ntools: [antigravity]\n")
+    issues = check.check_tool_entries(joined, shared.list_files(joined), ["antigravity"])
+    assert issues == ["Antigravity 缺少 skill：.agents/skills/rulemason/SKILL.md"]
+
+
 def test_selected_claude_missing_entries_are_reported_without_other_tools(joined):
     write(joined, ".rulemason.yaml", f"version: 1\nrulemason: {__version__}\ntools: [claude]\n")
 
