@@ -85,37 +85,35 @@ After that, develop as usual. On the OpenSpec path the AI runs the checkpoints f
 
 ## How it works
 
+Four layers of defense: keep soft guidance light, and remove memory from the checks that can be automated.
+
 ```mermaid
 flowchart TB
-  subgraph rules["Built-in rules (apply throughout)"]
-    direction LR
-    R1["nine writing rules<br/>external ops and secrets"]
-    R2["Python / React guides<br/>three copy tiers<br/>copied per project"]
-    R3["plan-writing rules · coding caution<br/>product-artifact caution · prose hygiene<br/>CJK typography"]
-    R1 ~~~ R2 ~~~ R3
+  subgraph s1["1. Before writing: rules and plan"]
+    direction TB
+    A1["5 resident rules<br/>no context bloat"] --> A2["on-demand pointers<br/>+ /openspec-propose"] --> A3{"judge the plan<br/>Jev only with a key"}
   end
-  subgraph plan["Plan"]
-    direction LR
-    A["/openspec-propose<br/>write the plan"] --> B{"judge the plan<br/>Jev only with a key"}
-    B -- format issue --> A
-    B -- red line --> U["stop and ask you"]
-    B -- pass --> C["/openspec-apply-change<br/>check again before code<br/>Jev only with a key"]
-    B -- no key --> N["Jev is not called<br/>local format check; rest is manual<br/>--lint-only is format only"]
+  subgraph s2["2. While writing: post-edit hook"]
+    direction TB
+    B1[".py → ruff<br/>.ts / .tsx → eslint<br/>.md → CJK + prose (hint)"] --> B2["feed errors back to the AI<br/>no full tests / no network"]
   end
-  subgraph build["Write code and check it"]
-    direction LR
-    D["edit files<br/>hook: ruff / eslint / CJK / prose hint"] --> E["simplify"] --> F["independent review"] --> G["ruff"] --> H["tests"]
+  subgraph s3["3. Finishing: checkpoints and review"]
+    direction TB
+    C1["simplify → independent review"] --> C2["ruff / frontend lint / tests"] --> C3["UI copy judge (opt-in)<br/>+ verification.md"]
   end
-  subgraph finish["Finish and archive"]
-    direction LR
-    I["frontend lint"] --> J["copy check (needs judgment)<br/>long copy: Jev (needs a key)"] --> K["write verification.md"] --> L["/openspec-archive-change"]
+  subgraph s4["4. Commit / PR: Git and CI gate"]
+    direction TB
+    D1["rulemason check<br/>+ ruff / eslint<br/>+ pytest + result-check"] --> D2["branch protection<br/>cannot be bypassed"]
   end
-  rules --> plan
-  rules --> build
-  rules --> finish
-  plan --> build
-  build --> finish
+  s1 --> s2 --> s3 --> s4
 ```
+
+| Stage | What runs | Why it sits here |
+|---|---|---|
+| **1. Before writing (rules and plan)** | 5 resident rules (nine writing rules, language guides, coding caution, checkpoints, external ops and secrets) + on-demand pointers + plan judgment (format locally; Jev only with a key) | Keeps long docs out of pure coding sessions |
+| **2. While writing (post-edit hook)** | All 5 tools call `rulemason hook`: `.py → ruff`, `.ts/.tsx → eslint`, `.md → cjk_typography + prose_hygiene (hint)` | Fast, low-noise checks fed back to the AI on the spot |
+| **3. Finishing (checkpoints and review)** | Simplify + independent review (at most two rounds) + full tests + UI copy check + `verification.md` + archive | With nits gone, review focuses on logic, security, and edge cases |
+| **4. Commit / PR (Git / CI gate)** | `rulemason check` + `ruff / eslint` + `pytest` + `result-check` + branch protection | Hooks improve experience; CI is the tool-agnostic backstop |
 
 <!-- TODO R3: recording of /openspec-apply-change running simplify, review, ruff, and tests, plus verification.md. -->
 

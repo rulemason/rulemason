@@ -183,55 +183,59 @@
       <div class="wrap">
         <p class="kicker">03</p>
         <h2>How it works</h2>
-        <p class="section-lead">Built-in rules apply throughout. Jev runs only when a key is set. With no key, Jev is not called.</p>
+        <p class="section-lead">Four layers of defense: keep guidance light before writing, run fast checks while editing, focus review at the end, and enforce with CI on PRs. Jev runs only when a key is set.</p>
         <ol class="flow">
           <li class="band">
             <div class="band-head">
-              <h3>Built-in rules</h3>
-              <p class="always">APPLY THROUGHOUT</p>
+              <h3>1. Before writing: rules and plan</h3>
+              <p class="always">NO CONTEXT BLOAT</p>
             </div>
             <ul class="nodes">
-              <li class="node">Nine writing rules<br>External ops and secrets</li>
-              <li class="node">Python / React guides<br>Three copy tiers, copied per project</li>
-              <li class="node">Plan-writing rules, coding caution<br>Product-artifact caution, prose hygiene<br>CJK typography</li>
+              <li class="node">5 resident rules<br>Nine writing rules, language guides, coding caution<br>Checkpoints, external ops and secrets</li>
+              <li class="node">On-demand pointers<br>Typography, prose hygiene, product artifacts<br>Read when needed</li>
+              <li class="node decision"><code>/openspec-propose</code><br><code>judge</code> the plan (Jev only with a key)</li>
             </ul>
-          </li>
-          <li class="band plan">
-            <div class="band-head">
-              <h3>Plan</h3>
-            </div>
-            <ol class="chain">
-              <li><p class="node"><code>/openspec-propose</code><br>Write the plan</p></li>
-              <li><p class="node decision">Judge the plan<br>Jev only with a key</p></li>
-            </ol>
             <ul class="branches">
               <li><span class="tag">Format issue</span><span>Back to the plan. The format check is local and does not call Jev.</span></li>
               <li><span class="tag stop">Red line</span><span>Stop and ask you.</span></li>
-              <li><span class="tag">Pass</span><span><code>/openspec-apply-change</code> checks again before code. Jev only with a key.</span></li>
               <li><span class="tag">No key</span><span>Jev is not called. Local format check; the rest is manual. <code>--lint-only</code> is format only.</span></li>
             </ul>
           </li>
           <li class="band">
             <div class="band-head">
-              <h3>Write code and check it</h3>
+              <h3>2. While writing: post-edit hook</h3>
+              <p class="always">FEED ERRORS BACK TO AI</p>
+            </div>
+            <ul class="nodes">
+              <li class="node"><code>.py</code> → <code>ruff</code><br>Syntax and base style</li>
+              <li class="node"><code>.ts</code> / <code>.tsx</code> → <code>eslint</code><br>Syntax and complexity</li>
+              <li class="node"><code>.md</code> → <code>cjk</code> + <code>prose</code> (hint)<br>Typography and stock phrases</li>
+            </ul>
+          </li>
+          <li class="band">
+            <div class="band-head">
+              <h3>3. Finishing: checkpoints and review</h3>
+              <p class="always">FOCUS ON LOGIC &amp; EDGES</p>
             </div>
             <ol class="chain">
-              <li><p class="node">Edit files<br>Post-edit hook</p></li>
               <li><p class="node">Simplify</p></li>
               <li><p class="node">Independent review</p></li>
-              <li><p class="node">ruff</p></li>
-              <li><p class="node">Tests</p></li>
+              <li><p class="node">Full tests</p></li>
+              <li><p class="node">UI copy <code>judge</code><br>Opt-in</p></li>
+              <li><p class="node"><code>verification.md</code><br><code>/openspec-archive-change</code></p></li>
             </ol>
           </li>
           <li class="band">
             <div class="band-head">
-              <h3>Finish and archive</h3>
+              <h3>4. Commit / PR: Git / CI gate</h3>
+              <p class="always">CANNOT BE BYPASSED</p>
             </div>
             <ol class="chain">
-              <li><p class="node">Frontend lint</p></li>
-              <li><p class="node">Copy check<br>Needs judgment. Long copy uses Jev only with a key.</p></li>
-              <li><p class="node">Write <code>verification.md</code></p></li>
-              <li><p class="node"><code>/openspec-archive-change</code></p></li>
+              <li><p class="node"><code>rulemason check</code></p></li>
+              <li><p class="node"><code>ruff</code> / <code>eslint</code></p></li>
+              <li><p class="node"><code>pytest</code></p></li>
+              <li><p class="node"><code>result-check</code></p></li>
+              <li><p class="node">Branch protection</p></li>
             </ol>
           </li>
         </ol>

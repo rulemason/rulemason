@@ -83,37 +83,35 @@ rulemason init               # 2. 在项目根目录运行：勾选你用的 AI 
 
 ## 怎么工作
 
+四段防线，该软的地方保持轻量，该硬的地方去掉人工记忆依赖：
+
 ```mermaid
 flowchart TB
-  subgraph rules["内置规则（全程生效）"]
-    direction LR
-    R1["九条写法<br/>外部操作与密钥"]
-    R2["Python / React 落法<br/>界面文案三档<br/>按项目复制"]
-    R3["方案写法 · 编码审慎<br/>产品产物审慎 · 文案卫生<br/>中文排版"]
-    R1 ~~~ R2 ~~~ R3
+  subgraph s1["1. 写前：规则与方案"]
+    direction TB
+    A1["常驻 5 份规则<br/>不膨胀上下文"] --> A2["按节点精准指路<br/>+ /openspec-propose"] --> A3{"judge 审方案<br/>有 key 才用 Jev"}
   end
-  subgraph plan["方案"]
-    direction LR
-    A["/openspec-propose<br/>写方案"] --> B{"判断方案<br/>有 key 才用 Jev"}
-    B -- 格式问题 --> A
-    B -- 碰到红线 --> U["停下问你"]
-    B -- 通过 --> C["/openspec-apply-change<br/>写代码前再查一次<br/>有 key 才用 Jev"]
-    B -- 无 key --> N["不调用 Jev<br/>格式在本机，其余待人工<br/>--lint-only 只查格式"]
+  subgraph s2["2. 写中：工具 Hook 快检"]
+    direction TB
+    B1[".py → ruff<br/>.ts / .tsx → eslint<br/>.md → cjk + prose（hint）"] --> B2["有问题当场喂回 AI<br/>不跑全量测试 / 不联网"]
   end
-  subgraph build["写代码与自动检查"]
-    direction LR
-    D["写文件<br/>Hook 快检：ruff / eslint / 排版 / 套话提示"] --> E["自动精简"] --> F["独立审查"] --> G["ruff"] --> H["测试"]
+  subgraph s3["3. 收尾：检查点与审查"]
+    direction TB
+    C1["自动精简 → 独立审查"] --> C2["ruff / 前端 lint / 全量测试"] --> C3["界面文案 judge（需启用）<br/>+ verification.md"]
   end
-  subgraph finish["收尾归档"]
-    direction LR
-    I["前端 lint"] --> J["文案检查（需开启判断）<br/>长文案：Jev（需 key）"] --> K["写检查记录<br/>verification.md"] --> L["/openspec-archive-change<br/>归档"]
+  subgraph s4["4. 提交 / PR：Git / CI 兜底"]
+    direction TB
+    D1["rulemason check<br/>+ ruff / eslint<br/>+ pytest + result-check"] --> D2["分支保护<br/>绕不过的终防线"]
   end
-  rules --> plan
-  rules --> build
-  rules --> finish
-  plan --> build
-  build --> finish
+  s1 --> s2 --> s3 --> s4
 ```
+
+| 阶段 | 做什么 | 为什么这样分 |
+|---|---|---|
+| **1. 写前（规则与方案）** | 常驻 5 份规则（九条写法、语言落法、编码审慎、检查点、外部操作与密钥）+ 按节点指路按需规则 + `judge` 审方案（格式在本机查，有 key 才用 Jev） | 不把长文档塞进每次纯写码会话，不膨胀上下文 |
+| **2. 写中（工具 Hook 快检）** | 5 工具写后 Hook 统一调用 `rulemason hook`：`.py → ruff`、`.ts/.tsx → eslint`、`.md → cjk_typography + prose_hygiene（hint）` | 只跑快、准、低误报的检查，有问题当场喂回 AI 修 |
+| **3. 收尾（检查点与审查）** | 自动精简 + 独立代码审查（最多两轮）+ 全量测试 + 界面文案检查 + `verification.md` + 归档 | 低级错已在写中消掉，审查聚焦逻辑、安全与边界 |
+| **4. 提交 / PR（Git / CI 兜底）** | `rulemason check` + `ruff / eslint` + `pytest` + `result-check` + 分支保护 | Hook 是个人体验层，CI 是不挑工具、绕不过的终防线 |
 
 <!-- TODO R3: recording of /openspec-apply-change running simplify, review, ruff, and tests, plus verification.md. -->
 
