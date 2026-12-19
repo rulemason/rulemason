@@ -190,13 +190,14 @@
               <p class="always">不膨胀上下文</p>
             </div>
             <ul class="nodes">
-              <li class="node">常驻 5 份规则<br>九条写法、语言落法、编码审慎<br>检查点、外部操作与密钥</li>
-              <li class="node">按节点精准指路<br>排版、文案卫生、产物审慎<br>需要时再读</li>
+              <li class="node">常驻 5 份规则<br>九条写法、外部操作与密钥<br>Python / React 落法、界面文案三档、编码审慎</li>
+              <li class="node">按节点精准指路<br>方案写法、产品产物审慎<br>文案卫生（5 原则 + 3 对照）、中文排版</li>
               <li class="node decision"><code>/openspec-propose</code><br><code>judge</code> 审方案（有 key 才用 Jev）</li>
             </ul>
             <ul class="branches">
               <li><span class="tag">格式问题</span><span>回到写方案。格式在本机检查，不调用 Jev。</span></li>
               <li><span class="tag stop">碰到红线</span><span>停下问你。</span></li>
+              <li><span class="tag">通过</span><span><code>/openspec-apply-change</code> 写代码前再查一次，有 key 才用 Jev。</span></li>
               <li><span class="tag">无 key</span><span>不调用 Jev。格式在本机，其余待人工。<code>--lint-only</code> 只查格式。</span></li>
             </ul>
           </li>
@@ -208,7 +209,7 @@
             <ul class="nodes">
               <li class="node"><code>.py</code> → <code>ruff</code><br>语法与基础风格</li>
               <li class="node"><code>.ts</code> / <code>.tsx</code> → <code>eslint</code><br>语法与复杂度</li>
-              <li class="node"><code>.md</code> → <code>cjk</code> + <code>prose</code>（hint）<br>中文排版与套话提示</li>
+              <li class="node"><code>.md</code> → <code>cjk</code> + <code>prose</code>（hint）<br>不跑全量测试 / 不联网</li>
             </ul>
           </li>
           <li class="band">
@@ -218,9 +219,9 @@
             </div>
             <ol class="chain">
               <li><p class="node">自动精简</p></li>
-              <li><p class="node">独立代码审查</p></li>
-              <li><p class="node">全量测试</p></li>
-              <li><p class="node">界面文案 <code>judge</code><br>需启用判断</p></li>
+              <li><p class="node">独立审查<br>最多两轮</p></li>
+              <li><p class="node">ruff / 前端 lint<br>全量测试</p></li>
+              <li><p class="node">界面文案 <code>judge</code><br>需开启；长文案有 key 才用 Jev</p></li>
               <li><p class="node"><code>verification.md</code><br><code>/openspec-archive-change</code></p></li>
             </ol>
           </li>

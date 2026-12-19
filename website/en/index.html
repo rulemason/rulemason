@@ -191,13 +191,14 @@
               <p class="always">NO CONTEXT BLOAT</p>
             </div>
             <ul class="nodes">
-              <li class="node">5 resident rules<br>Nine writing rules, language guides, coding caution<br>Checkpoints, external ops and secrets</li>
-              <li class="node">On-demand pointers<br>Typography, prose hygiene, product artifacts<br>Read when needed</li>
+              <li class="node">5 resident rules<br>Nine writing rules, external ops &amp; secrets<br>Python / React guides, 3 copy tiers, coding caution</li>
+              <li class="node">On-demand pointers<br>Plan rules, product-artifact caution<br>Prose hygiene (5 principles + 3 examples), CJK typography</li>
               <li class="node decision"><code>/openspec-propose</code><br><code>judge</code> the plan (Jev only with a key)</li>
             </ul>
             <ul class="branches">
               <li><span class="tag">Format issue</span><span>Back to the plan. The format check is local and does not call Jev.</span></li>
               <li><span class="tag stop">Red line</span><span>Stop and ask you.</span></li>
+              <li><span class="tag">Pass</span><span><code>/openspec-apply-change</code> checks again before code. Jev only with a key.</span></li>
               <li><span class="tag">No key</span><span>Jev is not called. Local format check; the rest is manual. <code>--lint-only</code> is format only.</span></li>
             </ul>
           </li>
@@ -209,7 +210,7 @@
             <ul class="nodes">
               <li class="node"><code>.py</code> → <code>ruff</code><br>Syntax and base style</li>
               <li class="node"><code>.ts</code> / <code>.tsx</code> → <code>eslint</code><br>Syntax and complexity</li>
-              <li class="node"><code>.md</code> → <code>cjk</code> + <code>prose</code> (hint)<br>Typography and stock phrases</li>
+              <li class="node"><code>.md</code> → <code>cjk</code> + <code>prose</code> (hint)<br>No full tests / no network</li>
             </ul>
           </li>
           <li class="band">
@@ -219,9 +220,9 @@
             </div>
             <ol class="chain">
               <li><p class="node">Simplify</p></li>
-              <li><p class="node">Independent review</p></li>
-              <li><p class="node">Full tests</p></li>
-              <li><p class="node">UI copy <code>judge</code><br>Opt-in</p></li>
+              <li><p class="node">Independent review<br>Max 2 rounds</p></li>
+              <li><p class="node">ruff / frontend lint<br>Full tests</p></li>
+              <li><p class="node">UI copy <code>judge</code><br>Opt-in; long copy: Jev with key</p></li>
               <li><p class="node"><code>verification.md</code><br><code>/openspec-archive-change</code></p></li>
             </ol>
           </li>

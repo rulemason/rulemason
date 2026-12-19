@@ -88,22 +88,37 @@ After that, develop as usual. On the OpenSpec path the AI runs the checkpoints f
 Four layers of defense: keep soft guidance light, and remove memory from the checks that can be automated.
 
 ```mermaid
-flowchart TB
-  subgraph s1["1. Before writing: rules and plan"]
+flowchart LR
+  subgraph s1["1. Before writing: rules and plan (no context bloat)"]
     direction TB
-    A1["5 resident rules<br/>no context bloat"] --> A2["on-demand pointers<br/>+ /openspec-propose"] --> A3{"judge the plan<br/>Jev only with a key"}
+    R1["5 resident rules: nine writing rules · external ops & secrets<br/>Python / React guides · 3 copy tiers · coding caution · checkpoints"]
+    R2["On-demand pointers: plan rules · product-artifact caution<br/>prose hygiene (5 principles + 3 examples) · CJK typography"]
+    A["/openspec-propose<br/>write the plan"] --> B{"judge the plan<br/>Jev only with a key"}
+    B -- format issue --> A
+    B -- red line --> U["stop and ask you"]
+    B -- no key --> N["format locally, rest manual<br/>--lint-only is format only"]
+    B -- pass --> C["/openspec-apply-change<br/>check again before code"]
+    R1 -.-> A
+    R2 -.-> A
   end
-  subgraph s2["2. While writing: post-edit hook"]
+  subgraph s2["2. While writing: post-edit hook (on the spot)"]
     direction TB
-    B1[".py → ruff<br/>.ts / .tsx → eslint<br/>.md → CJK + prose (hint)"] --> B2["feed errors back to the AI<br/>no full tests / no network"]
+    H1[".py → ruff<br/>.ts / .tsx → eslint<br/>.md → CJK + prose (hint)"]
+    H2["fast, low-noise checks only<br/>no full tests / no network"]
+    H1 --> H2
   end
-  subgraph s3["3. Finishing: checkpoints and review"]
+  subgraph s3["3. Finishing: checkpoints and review (logic & edges)"]
     direction TB
-    C1["simplify → independent review"] --> C2["ruff / frontend lint / tests"] --> C3["UI copy judge (opt-in)<br/>+ verification.md"]
+    E["simplify → independent review (max 2 rounds)"]
+    F["ruff / frontend lint / full tests"]
+    G["UI copy judge (opt-in; long copy: Jev with key)<br/>→ verification.md → /openspec-archive-change"]
+    E --> F --> G
   end
-  subgraph s4["4. Commit / PR: Git and CI gate"]
+  subgraph s4["4. Commit / PR: Git / CI gate (final backstop)"]
     direction TB
-    D1["rulemason check<br/>+ ruff / eslint<br/>+ pytest + result-check"] --> D2["branch protection<br/>cannot be bypassed"]
+    D1["rulemason check<br/>+ ruff / eslint<br/>+ pytest + result-check"]
+    D2["branch protection<br/>cannot be bypassed"]
+    D1 --> D2
   end
   s1 --> s2 --> s3 --> s4
 ```

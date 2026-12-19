@@ -86,22 +86,37 @@ rulemason init               # 2. 在项目根目录运行：勾选你用的 AI 
 四段防线，该软的地方保持轻量，该硬的地方去掉人工记忆依赖：
 
 ```mermaid
-flowchart TB
-  subgraph s1["1. 写前：规则与方案"]
+flowchart LR
+  subgraph s1["1. 写前：规则与方案（不膨胀上下文）"]
     direction TB
-    A1["常驻 5 份规则<br/>不膨胀上下文"] --> A2["按节点精准指路<br/>+ /openspec-propose"] --> A3{"judge 审方案<br/>有 key 才用 Jev"}
+    R1["常驻 5 份规则：九条写法 · 外部操作与密钥<br/>Python / React 落法 · 界面文案三档 · 编码审慎 · 检查点"]
+    R2["按节点指路：方案写法 · 产品产物审慎<br/>文案卫生（5 原则 + 3 对照）· 中文排版"]
+    A["/openspec-propose<br/>写方案"] --> B{"judge 审方案<br/>有 key 才用 Jev"}
+    B -- 格式问题 --> A
+    B -- 碰到红线 --> U["停下问你"]
+    B -- 无 key --> N["格式在本机，其余待人工<br/>--lint-only 只查格式"]
+    B -- 通过 --> C["/openspec-apply-change<br/>写代码前再查一次"]
+    R1 -.-> A
+    R2 -.-> A
   end
-  subgraph s2["2. 写中：工具 Hook 快检"]
+  subgraph s2["2. 写中：工具 Hook 快检（当场喂回 AI）"]
     direction TB
-    B1[".py → ruff<br/>.ts / .tsx → eslint<br/>.md → cjk + prose（hint）"] --> B2["有问题当场喂回 AI<br/>不跑全量测试 / 不联网"]
+    H1[".py → ruff<br/>.ts / .tsx → eslint<br/>.md → cjk + prose（hint）"]
+    H2["只跑快、准、低误报<br/>不跑全量测试 / 不联网"]
+    H1 --> H2
   end
-  subgraph s3["3. 收尾：检查点与审查"]
+  subgraph s3["3. 收尾：检查点与审查（聚焦逻辑与边界）"]
     direction TB
-    C1["自动精简 → 独立审查"] --> C2["ruff / 前端 lint / 全量测试"] --> C3["界面文案 judge（需启用）<br/>+ verification.md"]
+    E["自动精简 → 独立审查（最多两轮）"]
+    F["ruff / 前端 lint / 全量测试"]
+    G["界面文案 judge（需开启；长文案有 key 才用 Jev）<br/>→ verification.md → /openspec-archive-change 归档"]
+    E --> F --> G
   end
-  subgraph s4["4. 提交 / PR：Git / CI 兜底"]
+  subgraph s4["4. 提交 / PR：Git / CI 兜底（终防线）"]
     direction TB
-    D1["rulemason check<br/>+ ruff / eslint<br/>+ pytest + result-check"] --> D2["分支保护<br/>绕不过的终防线"]
+    D1["rulemason check<br/>+ ruff / eslint<br/>+ pytest + result-check"]
+    D2["分支保护<br/>绕不过的终防线"]
+    D1 --> D2
   end
   s1 --> s2 --> s3 --> s4
 ```
