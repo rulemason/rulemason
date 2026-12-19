@@ -86,39 +86,34 @@ rulemason init               # 2. 在项目根目录运行：勾选你用的 AI 
 四段防线，该软的地方保持轻量，该硬的地方去掉人工记忆依赖：
 
 ```mermaid
-flowchart LR
-  subgraph s1["1. 写前：规则与方案（不膨胀上下文）"]
-    direction TB
-    R1["常驻 5 份规则：九条写法 · 外部操作与密钥<br/>Python / React 落法 · 界面文案三档 · 编码审慎 · 检查点"]
-    R2["按节点指路：方案写法 · 产品产物审慎<br/>文案卫生（5 原则 + 3 对照）· 中文排版"]
+flowchart TB
+  subgraph s0["内置规则（不膨胀上下文）"]
+    direction LR
+    R1["常驻 5 份规则<br/>九条写法 · 外部操作与密钥<br/>Python / React 落法 · 界面文案三档 · 编码审慎 · 检查点"]
+    R2["按节点精准指路<br/>方案写法 · 产品产物审慎<br/>文案卫生（5 原则 + 3 对照）· 中文排版"]
+    R1 ~~~ R2
+  end
+  subgraph s1["1. 写前：方案与判断"]
+    direction LR
     A["/openspec-propose<br/>写方案"] --> B{"judge 审方案<br/>有 key 才用 Jev"}
     B -- 格式问题 --> A
     B -- 碰到红线 --> U["停下问你"]
-    B -- 无 key --> N["格式在本机，其余待人工<br/>--lint-only 只查格式"]
     B -- 通过 --> C["/openspec-apply-change<br/>写代码前再查一次"]
-    R1 -.-> A
-    R2 -.-> A
+    B -- 无 key --> N["格式在本机，其余待人工<br/>--lint-only 只查格式"]
   end
-  subgraph s2["2. 写中：工具 Hook 快检（当场喂回 AI）"]
-    direction TB
-    H1[".py → ruff<br/>.ts / .tsx → eslint<br/>.md → cjk + prose（hint）"]
-    H2["只跑快、准、低误报<br/>不跑全量测试 / 不联网"]
-    H1 --> H2
+  subgraph s2["2. 写中：工具 Hook 快检（有问题当场喂回 AI）"]
+    direction LR
+    H1[".py → ruff"] ~~~ H2[".ts / .tsx → eslint"] ~~~ H3[".md → cjk + prose（hint）"] --> H4["不跑全量测试 / 不联网"]
   end
   subgraph s3["3. 收尾：检查点与审查（聚焦逻辑与边界）"]
-    direction TB
-    E["自动精简 → 独立审查（最多两轮）"]
-    F["ruff / 前端 lint / 全量测试"]
-    G["界面文案 judge（需开启；长文案有 key 才用 Jev）<br/>→ verification.md → /openspec-archive-change 归档"]
-    E --> F --> G
+    direction LR
+    E["自动精简"] --> F["独立审查<br/>最多两轮"] --> G["ruff / 前端 lint<br/>全量测试"] --> H["界面文案 judge<br/>有 key 才用 Jev"] --> I["verification.md<br/>归档"]
   end
-  subgraph s4["4. 提交 / PR：Git / CI 兜底（终防线）"]
-    direction TB
-    D1["rulemason check<br/>+ ruff / eslint<br/>+ pytest + result-check"]
-    D2["分支保护<br/>绕不过的终防线"]
-    D1 --> D2
+  subgraph s4["4. 提交 / PR：Git / CI 兜底（绕不过的终防线）"]
+    direction LR
+    D1["rulemason check"] ~~~ D2["ruff / eslint"] ~~~ D3["pytest"] ~~~ D4["result-check"] --> D5["分支保护"]
   end
-  s1 --> s2 --> s3 --> s4
+  s0 --> s1 --> s2 --> s3 --> s4
 ```
 
 | 阶段 | 做什么 | 为什么这样分 |

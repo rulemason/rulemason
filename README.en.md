@@ -88,39 +88,34 @@ After that, develop as usual. On the OpenSpec path the AI runs the checkpoints f
 Four layers of defense: keep soft guidance light, and remove memory from the checks that can be automated.
 
 ```mermaid
-flowchart LR
-  subgraph s1["1. Before writing: rules and plan (no context bloat)"]
-    direction TB
-    R1["5 resident rules: nine writing rules · external ops & secrets<br/>Python / React guides · 3 copy tiers · coding caution · checkpoints"]
-    R2["On-demand pointers: plan rules · product-artifact caution<br/>prose hygiene (5 principles + 3 examples) · CJK typography"]
+flowchart TB
+  subgraph s0["Built-in rules (no context bloat)"]
+    direction LR
+    R1["5 resident rules<br/>nine writing rules · external ops & secrets<br/>Python / React guides · 3 copy tiers · coding caution · checkpoints"]
+    R2["On-demand pointers<br/>plan rules · product-artifact caution<br/>prose hygiene (5 principles + 3 examples) · CJK typography"]
+    R1 ~~~ R2
+  end
+  subgraph s1["1. Before writing: plan and judgment"]
+    direction LR
     A["/openspec-propose<br/>write the plan"] --> B{"judge the plan<br/>Jev only with a key"}
     B -- format issue --> A
     B -- red line --> U["stop and ask you"]
-    B -- no key --> N["format locally, rest manual<br/>--lint-only is format only"]
     B -- pass --> C["/openspec-apply-change<br/>check again before code"]
-    R1 -.-> A
-    R2 -.-> A
+    B -- no key --> N["format locally, rest manual<br/>--lint-only is format only"]
   end
-  subgraph s2["2. While writing: post-edit hook (on the spot)"]
-    direction TB
-    H1[".py → ruff<br/>.ts / .tsx → eslint<br/>.md → CJK + prose (hint)"]
-    H2["fast, low-noise checks only<br/>no full tests / no network"]
-    H1 --> H2
+  subgraph s2["2. While writing: post-edit hook (feed errors back to AI)"]
+    direction LR
+    H1[".py → ruff"] ~~~ H2[".ts / .tsx → eslint"] ~~~ H3[".md → CJK + prose (hint)"] --> H4["no full tests / no network"]
   end
   subgraph s3["3. Finishing: checkpoints and review (logic & edges)"]
-    direction TB
-    E["simplify → independent review (max 2 rounds)"]
-    F["ruff / frontend lint / full tests"]
-    G["UI copy judge (opt-in; long copy: Jev with key)<br/>→ verification.md → /openspec-archive-change"]
-    E --> F --> G
+    direction LR
+    E["simplify"] --> F["independent review<br/>max 2 rounds"] --> G["ruff / frontend lint<br/>full tests"] --> H["UI copy judge<br/>Jev only with a key"] --> I["verification.md<br/>archive"]
   end
-  subgraph s4["4. Commit / PR: Git / CI gate (final backstop)"]
-    direction TB
-    D1["rulemason check<br/>+ ruff / eslint<br/>+ pytest + result-check"]
-    D2["branch protection<br/>cannot be bypassed"]
-    D1 --> D2
+  subgraph s4["4. Commit / PR: Git / CI gate (cannot be bypassed)"]
+    direction LR
+    D1["rulemason check"] ~~~ D2["ruff / eslint"] ~~~ D3["pytest"] ~~~ D4["result-check"] --> D5["branch protection"]
   end
-  s1 --> s2 --> s3 --> s4
+  s0 --> s1 --> s2 --> s3 --> s4
 ```
 
 | Stage | What runs | Why it sits here |
