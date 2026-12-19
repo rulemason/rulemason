@@ -12,7 +12,7 @@
 
 用 AI 写代码很快，难的是几个月以后。功能一个个加上去，代码越堆越多，写法越来越绕：同一段逻辑复制了好几份，没人调用的函数和参数留在原处，为了“以后可能用到”套了一层又一层抽象。到最后，连工程师自己都很难看懂，读起来完全不像人写的代码。出了问题不好查，想整理成材料拿出去也拿不出手。
 
-**rulemason 是给 AI 编码工具定的一套规矩，外加每次改动都要过的关卡。** 支持 Claude Code、Cursor、Codex、OpenCode、Antigravity。规矩写在项目里，AI 写方案、写代码、写文档时照着做；写完代码，关卡会让 AI 先精简、请一个独立的审查者看一遍，再跑 lint 和测试，过了关才算完成。
+**rulemason 是给 AI 编码工具定的一套规矩，外加每次改动都要过的关卡。** 支持 Claude Code、Cursor、Codex、OpenCode、Antigravity。规矩写在项目里，AI 写方案、写代码、写文档时照着做；写完文件会自动触发写后 Hook 快检（ruff、ESLint、中文排版、文案套话提示）；收尾关卡还会让 AI 先精简、请独立的审查者看一遍，再跑 lint 和测试，过了关才算完成。
 
 ### 我为什么做这个
 
@@ -25,7 +25,7 @@
 - **更少的代码**：每次写完，AI 先把这次改动里的重复、死代码、多余的抽象和绕弯的逻辑精简掉，需求和对外行为保持不变。
 - **看得懂的逻辑**：九条写法规矩，比如每个文件第一行写它是干什么的、主流程按步骤写注释、同一段逻辑出现第二次就抽成函数、不留没人调用的参数和函数。Python 由 ruff 自动检查，React 由 ESLint 自动检查。
 - **好调试**：错误不在内部被悄悄吞掉，只在最外层统一处理；修 bug 前先复现、找根因，说“修好了”之前必须在当次跑过验证命令。
-- **文档也受约束**：PRD、方案、规格有固定写法，比如必须写“这次不做什么”、每个决策要写被否决的备选方案、风险要写对策、上线要写回滚方式。中文排版和套话也可以用命令检查。
+- **文档也受约束**：PRD、方案、规格有固定写法，比如必须写“这次不做什么”、每个决策要写被否决的备选方案、风险要写对策、上线要写回滚方式。文案卫生规矩提供 5 条写作原则与 3 组事实等价改法对照；中文排版和套话也可以用命令或写后 Hook 检查。
 - **代码拿得出手**：结构清楚、注释到位、每次改动都留有检查记录，申请软著、整理专利材料时更省事。rulemason 只管代码和文档质量，不保证任何申请能通过。
 
 [![PyPI](https://img.shields.io/pypi/v/rulemason)](https://pypi.org/project/rulemason/)
@@ -57,7 +57,7 @@ rulemason init               # 2. 在项目根目录运行：勾选你用的 AI 
 之后照常开发。走 OpenSpec 时，关卡由 AI 按规矩执行，不用记命令：
 
 ```txt
-/openspec-propose 功能名         # 写方案（Claude Code、Cursor、OpenCode；Codex 是 $openspec-propose）
+/openspec-propose 功能名         # 写方案（Claude Code、Cursor、OpenCode、Antigravity；Codex 是 $openspec-propose）
 /openspec-apply-change 功能名   # 写代码，写完自动精简、审查、lint、测试
 /openspec-archive-change 功能名 # 归档
 ```
@@ -72,7 +72,7 @@ rulemason init               # 2. 在项目根目录运行：勾选你用的 AI 
 |---|---|---|
 | 代码越写越多 | 重复、死代码、多余抽象慢慢堆积 | 每次写完先精简这次的改动，再交给独立审查者 |
 | 规矩放在哪 | `CLAUDE.md`、`AGENTS.md` 各写一份，手动同步 | 只在一处维护；每个工具读同一份只读副本，随项目提交 |
-| AI 说“写完了” | 你自己跑 lint、跑测试、逐行审 | ruff、测试、前端 lint 自动跑完，必须修的问题修好再审一遍 |
+| AI 说“写完了” | 你自己跑 lint、跑测试、逐行审 | 写完文件由 Hook 快检；收尾时 ruff、测试、前端 lint 自动跑完，必须修的问题修好再审一遍 |
 | 写代码之前 | 方案好不好全靠你看 | 开启判断后，方案写完、写代码前各查一次，碰到红线就停下等你 |
 | 规矩被改了 | 没人发现 | `rulemason check` 以非 0 退出，放进 CI 就能拦住 |
 | 老项目接入 | lint 一片红，无从下手 | 先建基线，之后只修每次改动新引入的问题 |
@@ -102,7 +102,7 @@ flowchart TB
   end
   subgraph build["写代码与自动检查"]
     direction LR
-    D["写代码"] --> E["自动精简"] --> F["独立审查"] --> G["ruff"] --> H["测试"]
+    D["写文件<br/>Hook 快检：ruff / eslint / 排版 / 套话提示"] --> E["自动精简"] --> F["独立审查"] --> G["ruff"] --> H["测试"]
   end
   subgraph finish["收尾归档"]
     direction LR
@@ -133,6 +133,7 @@ flowchart TB
 | `.rulemason/rules/` | 规矩正文的只读副本，只放项目用得上的（Go 项目不会收到 Python、React 的规矩） |
 | `.rulemason/lint/` | ruff、ESLint 的基础规则，你项目里的配置继承它们 |
 | `.rulemason/result-check/` | 文案和文档检查的预设（只在第一次写入，不覆盖你改过的） |
+| 写后 Hook 配置 | 按所选工具合并写入，调用 `rulemason hook --stdin` 或 `--file`（见下表） |
 | `AGENTS.md` | 项目简介、红线、命令表，以及指向规矩的标记块 |
 | `CLAUDE.md` | 选了 Claude Code 时生成 |
 | `.claude/skills/rulemason/`、`.agents/skills/rulemason/` | `/rulemason` 这个 skill。Cursor、Codex、OpenCode、Antigravity 共用 `.agents/` 那一份 |
@@ -145,13 +146,13 @@ flowchart TB
 
 ## 支持的工具
 
-| 工具 | 读规矩的入口 | `/rulemason` skill | OpenSpec 命令 |
-|---|---|---|---|
-| Claude Code | `CLAUDE.md`（引用 `AGENTS.md` 和规矩副本） | `.claude/skills/rulemason/` | `/openspec-propose`、`/openspec-apply-change`、`/openspec-archive-change` |
-| Cursor | `AGENTS.md` | `.agents/skills/rulemason/` | `/openspec-propose`、`/openspec-apply-change`、`/openspec-archive-change` |
-| Codex | `AGENTS.md` | `.agents/skills/rulemason/` | `$openspec-propose`、`$openspec-apply-change`、`$openspec-archive-change` |
-| OpenCode | `opencode.jsonc` 的 `instructions` | `.agents/skills/rulemason/`（不在 `/` 列表里时，对它说“用 rulemason skill”） | `/openspec-propose`、`/openspec-apply-change`、`/openspec-archive-change` |
-| Antigravity | `AGENTS.md` | `.agents/skills/rulemason/` | `/openspec-propose`、`/openspec-apply-change`、`/openspec-archive-change` |
+| 工具 | 读规矩的入口 | `/rulemason` skill | 写后 Hook | OpenSpec 命令 |
+|---|---|---|---|---|
+| Claude Code | `CLAUDE.md`（引用 `AGENTS.md` 和规矩副本） | `.claude/skills/rulemason/` | `.claude/settings.json` | `/openspec-propose`、`/openspec-apply-change`、`/openspec-archive-change` |
+| Cursor | `AGENTS.md` | `.agents/skills/rulemason/` | `.cursor/hooks.json` | `/openspec-propose`、`/openspec-apply-change`、`/openspec-archive-change` |
+| Codex | `AGENTS.md` | `.agents/skills/rulemason/` | `.codex/hooks.json`（首次须在 `/hooks` 信任） | `$openspec-propose`、`$openspec-apply-change`、`$openspec-archive-change` |
+| OpenCode | `opencode.jsonc` 的 `instructions` | `.agents/skills/rulemason/`（不在 `/` 列表里时，对它说“用 rulemason skill”） | `.opencode/plugins/rulemason-hook.ts` | `/openspec-propose`、`/openspec-apply-change`、`/openspec-archive-change` |
+| Antigravity | `AGENTS.md` | `.agents/skills/rulemason/` | `.agents/hooks.json` | `/openspec-propose`、`/openspec-apply-change`、`/openspec-archive-change` |
 
 OpenSpec 的命令由 `openspec init` 生成，不同版本的文件名以它写出的为准。OpenSpec 2.0 里，Claude Code、Cursor、OpenCode、Antigravity 用技能名，例如 `/openspec-propose`；Codex 用 `$` 加上技能名。本仓库的技能在 `.agents/skills/`，Claude Code 的 `.claude/skills/` 链到同一份。
 
@@ -166,7 +167,7 @@ OpenSpec 的命令由 `openspec init` 生成，不同版本的文件名以它写
 ![手改规矩副本后 rulemason check 退出码为 1，update 恢复后退出码为 0](https://raw.githubusercontent.com/rulemason/rulemason/main/docs/assets/r4-check.gif)
 
 - **密钥不经过对话**：`rulemason key` 在你自己的终端里输入，不显示，也不进命令历史，写在本机的 `~/.config/rulemason/env`（POSIX 上权限 600），不进任何仓库。环境变量 `TYPESAFE_API_KEY` 优先于这个文件。
-- **随时能卸**：`rulemason remove --plan` 先看会删什么，确认后再卸；非交互环境加 `--yes`。生成的副本、skill 和标记块会去掉。你手改过、已经对不上记录的副本会留下并写在计划里。项目简介、红线和命令表留在 `AGENTS.md` 里。还在被引用的 ruff、ESLint 基础文件会挪到项目的 `lint/`，lint 结果不变。
+- **随时能卸**：`rulemason remove --plan` 先看会删什么，确认后再卸；非交互环境加 `--yes`。生成的副本、skill、标记块和 `rulemason` 添加的 Hook 条目会去掉（用户自有的 Hook 原样保留；未修改的 OpenCode 插件才会删除）。你手改过、已经对不上记录的副本会留下并写在计划里。项目简介、红线和命令表留在 `AGENTS.md` 里。还在被引用的 ruff、ESLint 基础文件会挪到项目的 `lint/`，lint 结果不变。
 
 ![rulemason remove --plan 只列出卸载计划，工作区没有改动](https://raw.githubusercontent.com/rulemason/rulemason/main/docs/assets/r6-remove-plan.gif)
 
@@ -240,7 +241,7 @@ OpenSpec 管“方案怎么写、怎么一步步落地”，rulemason 管“写�
 <details>
 <summary><strong>要联网吗？要付费吗？</strong></summary>
 
-规矩、关卡、`check`、`result-check` 和 `judge --lint-only` 都在本机运行。只有开启 Jev 判断时才会联网调用 TypeSafe，key 在 https://typesafe.ai/ 申请。收费以该网站当时的说明为准。
+规矩、关卡、`check`、`hook`、`result-check` 和 `judge --lint-only` 都在本机运行。只有开启 Jev 判断时才会联网调用 TypeSafe，key 在 https://typesafe.ai/ 申请。收费以该网站当时的说明为准。
 
 </details>
 
@@ -269,7 +270,8 @@ OpenSpec 管“方案怎么写、怎么一步步落地”，rulemason 管“写�
 | 诊断整个仓库的历史遗留，或按模块清理 | `/rulemason cleanup` |
 | 开启判断时配一次 key | `rulemason key` |
 | 手动判断一个方案 | `rulemason judge --change 功能名` |
-| 检查一段文字或一份结构化输出 | `rulemason result-check --record <记录.json> --preset hint` |
+| 单文件写后快检（供工具 Hook 或 Git Hook 调用） | `rulemason hook --file <文件>` |
+| 检查一段文字、Markdown 文件或结构化输出 | `rulemason result-check --file <文档.md> --preset hint` |
 | 不用了，从项目卸载 | `rulemason remove` |
 
 ## 进阶
@@ -319,14 +321,14 @@ rulemason update            # 刷新项目里的副本和入口：每个项目�
 <details>
 <summary><strong>检查中文排版和套话（result-check）</strong></summary>
 
-`rulemason result-check` 在本机检查一份已经生成的文字或结构化输出，结果是确定的，不调用模型：
+`rulemason result-check` 在本机检查一份文本/Markdown 文件（`--file <文档.md>`）或已生成的结构化记录（`--record <记录.json>`），结果是确定的，不调用模型：
 
 - `--preset hint` / `--preset strict`（以及 `prose-hygiene.hint` / `prose-hygiene.strict`）：检查套话，比如结尾的 `希望对你有帮助`。默认 hint 只提示、不拦；strict 命中就以非 0 退出。
 - `--preset product-artifact.hint` / `product-artifact.strict`：检查 PRD 或需求文档里有没有“非目标”“验收标准”这类小节。只查结构，不证明需求本身写得对。
 - `--preset verification-walkthrough.hint` / `verification-walkthrough.strict`：检查验证走查里有没有“可观察期望”“差距与待决”这类小节。小节在，不等于已经测过。
 - 自己写检查要求，用 `type: cjk_typography` 检查中文排版：中英文之间加空格、不用全角数字、不叠用标点等。
 
-`init` 和 `update` 只分发这些规矩和预设，不会自动扫描你的仓库，也不改变 `check` 的退出码。加 `--help` 可以看完整的范围和退出码：0 是通过（可以带提示），1 是未通过或无法判断，2 是输入有误。
+`init` 和 `update` 本身不会全仓扫描你的文档，也不会改变 `check` 的退出码；但会为所选工具合并安装写后 Hook，在编辑 `.md` / `.mdx` 时即时调用 `rulemason hook`（中文排版 strict、文案卫生默认 hint 不阻断）。Hook 合并会保留你原有的配置，损坏 JSON 不强写覆盖。加 `--help` 可以看完整的范围和退出码：0 是通过（可以带提示），1 是未通过或无法判断，2 是输入有误。
 
 ![result-check 标出套话收尾和中文排版问题，改完文字后通过](https://raw.githubusercontent.com/rulemason/rulemason/main/docs/assets/r8-result-check.gif)
 

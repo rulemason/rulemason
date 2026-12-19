@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>rulemason：让 AI 写的代码，读起来像人写的</title>
-  <meta name="description" content="让 AI 写的代码，读起来像人写的。给 AI 编码工具的一套规矩，外加每次改动都要过的关卡。支持 Claude Code、Cursor、Codex、OpenCode。">
+  <meta name="description" content="让 AI 写的代码，读起来像人写的。给 AI 编码工具的一套规矩，外加写后 Hook 快检与每次改动都要过的关卡。支持 Claude Code、Cursor、Codex、OpenCode、Antigravity。">
   <link rel="canonical" href="https://rulemason.com/">
   <link rel="alternate" hreflang="zh-CN" href="https://rulemason.com/">
   <link rel="alternate" hreflang="en" href="https://rulemason.com/en/">
@@ -85,16 +85,16 @@
           </div>
           <div class="term-screen" role="log" aria-label="rulemason init --tools cursor --yes 的真实输出">
             <p class="term-line term-cmd"><span class="tok-prompt">$</span> <span class="cmd-text">rulemason init --tools cursor --yes</span><span class="caret" aria-hidden="true"></span></p>
-            <p class="term-line">项目没有 openspec/，本机也没有 openspec 命令（安装：npm install -g @fission-ai/openspec@latest）；先只接入规则与 lint。</p>
             <p class="term-line tok-head">## 文件计划</p>
-            <p class="term-line">新增 14 个文件：规则副本 9、配置 2、skill 1、入口 2</p>
+            <p class="term-line">新增 18 个文件：规则副本 9、配置 3、skill 4、入口 2</p>
+            <p class="term-line">不会碰：其余 1 个未提交改动不变</p>
             <p class="term-line tok-dim">已种入 result-check 预设（仅首次）：.rulemason/result-check/prose-hygiene.hint.json、.rulemason/result-check/prose-hygiene.strict.json、.rulemason/result-check/product-artifact.hint.json、.rulemason/result-check/product-artifact.strict.json、.rulemason/result-check/verification-walkthrough.hint.json、.rulemason/result-check/verification-walkthrough.strict.json</p>
             <p class="term-line tok-key">补项目信息：在 AI 工具中运行 /rulemason</p>
-            <p class="term-line">本次改动的文件：.rulemason/rules/code-style.md、.rulemason/rules/python.md、.rulemason/rules/workflow-gates.md、.rulemason/rules/cjk-typography.md、.rulemason/rules/result-check-contracts.md、.rulemason/rules/prose-hygiene.md、.rulemason/rules/agent-coding-caution.md、.rulemason/rules/product-artifact-caution.md、.rulemason/lint/ruff-base.toml、.rulemason/README.md、.agents/skills/rulemason/SKILL.md、AGENTS.md、ruff.toml、.rulemason.yaml</p>
+            <p class="term-line">本次改动的文件：.rulemason/rules/code-style.md、.rulemason/rules/python.md、.rulemason/rules/workflow-gates.md、.rulemason/rules/cjk-typography.md、.rulemason/rules/result-check-contracts.md、.rulemason/rules/prose-hygiene.md、.rulemason/rules/agent-coding-caution.md、.rulemason/rules/product-artifact-caution.md、.rulemason/lint/ruff-base.toml、.rulemason/README.md、.agents/skills/rulemason/SKILL.md、.agents/skills/rulemason/cleanup.md、.agents/skills/rulemason/complexity-probe.mjs、.agents/skills/rulemason/complexity-report.mjs、AGENTS.md、ruff.toml、.cursor/hooks.json、.rulemason.yaml</p>
             <p class="term-line">检查点与方案写法需要 OpenSpec：安装后在项目根运行 openspec init，再运行 rulemason update 补齐</p>
             <p class="term-line tok-key">下一步：在 AI 工具中运行 /rulemason，补项目简介、红线并确认命令表。</p>
           </div>
-          <p class="term-note">一次真实运行：新仓库里只有 main.py，命令是 <code>rulemason init --tools cursor --yes</code>。</p>
+          <p class="term-note">一次真实运行（v0.8.54）：新仓库里只有 main.py，命令是 <code>rulemason init --tools cursor --yes</code>。</p>
         </div>
         <div class="install">
           <div class="install-bar">
@@ -103,7 +103,7 @@
             <button type="button" class="copy" hidden data-for="install-cmd" data-done="已复制" data-fail="没复制上，请选中上面的命令">复制</button>
           </div>
           <p id="copy-status" class="copy-status" role="status"></p>
-          <p class="fine">需要 <a href="https://docs.astral.sh/uv/">uv</a>，Python 3.11 或更高。在项目根目录运行 <code>rulemason init</code>：勾选你用的 AI 工具，看一眼计划，确认后写入。终端不能提问时：<code>rulemason init --tools claude,cursor --yes</code>。工具 id 是 <code>opencode</code>、<code>claude</code>、<code>cursor</code>、<code>codex</code>。</p>
+          <p class="fine">需要 <a href="https://docs.astral.sh/uv/">uv</a>，Python 3.11 或更高。在项目根目录运行 <code>rulemason init</code>：勾选你用的 AI 工具，看一眼计划，确认后写入。终端不能提问时：<code>rulemason init --tools claude,cursor --yes</code>。工具 id 是 <code>opencode</code>、<code>claude</code>、<code>cursor</code>、<code>codex</code>、<code>antigravity</code>。</p>
         </div>
       </div>
     </div>
@@ -112,7 +112,7 @@
       <div class="wrap">
         <p class="kicker">01</p>
         <h2>项目一大，代码就难读</h2>
-        <p class="section-lead">rulemason 是给 AI 编码工具定的一套规矩，外加每次改动都要过的关卡。支持 Claude Code、Cursor、Codex、OpenCode。规矩写在项目里，AI 写方案、写代码、写文档时照着做。</p>
+        <p class="section-lead">rulemason 是给 AI 编码工具定的一套规矩，外加写后 Hook 快检与每次改动都要过的关卡。支持 Claude Code、Cursor、Codex、OpenCode、Antigravity。规矩写在项目里，AI 写方案、写代码、写文档时照着做。</p>
         <ul class="cards">
           <li>
             <h3><span class="index">01</span>重复</h3>
@@ -156,7 +156,7 @@
             <img class="shot still" src="/assets/stills/r7-judge.png" width="1200" height="700" alt="judge --lint-only 查出 3 条设计文档格式问题，补上否决理由、风险对策和回滚说明后通过" loading="lazy">
             <figcaption>rulemason judge --lint-only</figcaption>
           </figure>
-          <p>改了界面文案、并且已经开启判断时，才检查套话和中文排版。禁词和短标签在本机查；较长的文案有 key 才交给 Jev。没开判断就跳过，汇报里写明「判断层未装」。</p>
+          <p>中文排版和套话卫生由 <code>rulemason result-check --file</code> 与写后 Hook 在本机确定性检查（不调用模型、不依赖判断层；文案卫生预设含 5 条写作原则与 3 组对照，默认 hint 只提示不阻断）。界面长文案检查则需要开启判断：禁词和短标签在本机查，较长文案有 key 才交给 Jev，没开判断就跳过并写明「判断层未装」。</p>
           <figure>
             <img class="shot live" src="/assets/r8-result-check.gif" width="1200" height="700" alt="result-check 标出套话收尾和中文排版问题，改完文字后通过" loading="lazy">
             <img class="shot still" src="/assets/stills/r8-result-check.png" width="1200" height="700" alt="result-check 标出套话收尾和中文排版问题，改完文字后通过" loading="lazy">
@@ -200,13 +200,13 @@
               <h3>方案</h3>
             </div>
             <ol class="chain">
-              <li><p class="node"><code>/opsx:propose</code><br>写方案</p></li>
+              <li><p class="node"><code>/openspec-propose</code><br>写方案</p></li>
               <li><p class="node decision">判断方案<br>有 key 才用 Jev</p></li>
             </ol>
             <ul class="branches">
               <li><span class="tag">格式问题</span><span>回到写方案。格式在本机检查，不调用 Jev。</span></li>
               <li><span class="tag stop">碰到红线</span><span>停下问你。</span></li>
-              <li><span class="tag">通过</span><span><code>/opsx:apply</code> 写代码前再查一次，有 key 才用 Jev。</span></li>
+              <li><span class="tag">通过</span><span><code>/openspec-apply-change</code> 写代码前再查一次，有 key 才用 Jev。</span></li>
               <li><span class="tag">无 key</span><span>不调用 Jev。格式在本机，其余待人工。<code>--lint-only</code> 只查格式。</span></li>
             </ul>
           </li>
@@ -215,7 +215,7 @@
               <h3>写代码与自动检查</h3>
             </div>
             <ol class="chain">
-              <li><p class="node">写代码</p></li>
+              <li><p class="node">写文件<br>Hook 快检</p></li>
               <li><p class="node">自动精简</p></li>
               <li><p class="node">独立审查</p></li>
               <li><p class="node">ruff</p></li>
@@ -230,7 +230,7 @@
               <li><p class="node">前端 lint</p></li>
               <li><p class="node">文案检查<br>需开启判断；长文案有 key 才用 Jev</p></li>
               <li><p class="node">写检查记录<br><code>verification.md</code></p></li>
-              <li><p class="node"><code>/opsx:archive</code><br>归档</p></li>
+              <li><p class="node"><code>/openspec-archive-change</code><br>归档</p></li>
             </ol>
           </li>
         </ol>
@@ -337,7 +337,7 @@
       <div class="wrap">
         <p class="kicker">06</p>
         <h2>支持的工具</h2>
-        <p class="section-lead">OpenSpec 的命令由 <code>openspec init</code> 生成，不同版本的文件名以它写出的为准。Claude Code 用冒号，Cursor 和 OpenCode 用连字符。Codex 只生成 skill，用 <code>$</code> 加上 skill 名。</p>
+        <p class="section-lead">OpenSpec 的命令由 <code>openspec init</code> 生成，不同版本的文件名以它写出的为准。OpenSpec 2.0 中，Claude Code、Cursor、OpenCode、Antigravity 用技能名（如 <code>/openspec-propose</code>）；Codex 用 <code>$</code> 加上技能名。</p>
         <div class="table-wrap" tabindex="0" role="region" aria-label="支持的工具，可以横向滚动">
           <table>
             <thead>
@@ -345,6 +345,7 @@
                 <th scope="col">工具</th>
                 <th scope="col">读规矩的入口</th>
                 <th scope="col"><code>/rulemason</code> skill</th>
+                <th scope="col">写后 Hook</th>
                 <th scope="col">OpenSpec 命令</th>
               </tr>
             </thead>
@@ -353,25 +354,36 @@
                 <th scope="row">Claude Code</th>
                 <td><code>CLAUDE.md</code>（引用 <code>AGENTS.md</code> 和规矩副本）</td>
                 <td><code>.claude/skills/rulemason/</code></td>
-                <td><code>/opsx:propose</code>、<code>/opsx:apply</code>、<code>/opsx:archive</code></td>
+                <td><code>.claude/settings.json</code></td>
+                <td><code>/openspec-propose</code>、<code>/openspec-apply-change</code>、<code>/openspec-archive-change</code></td>
               </tr>
               <tr>
                 <th scope="row">Cursor</th>
                 <td><code>AGENTS.md</code></td>
                 <td><code>.agents/skills/rulemason/</code></td>
-                <td><code>/opsx-propose</code>、<code>/opsx-apply</code>、<code>/opsx-archive</code></td>
+                <td><code>.cursor/hooks.json</code></td>
+                <td><code>/openspec-propose</code>、<code>/openspec-apply-change</code>、<code>/openspec-archive-change</code></td>
               </tr>
               <tr>
                 <th scope="row">Codex</th>
                 <td><code>AGENTS.md</code></td>
                 <td><code>.agents/skills/rulemason/</code></td>
+                <td><code>.codex/hooks.json</code>（首次须在 <code>/hooks</code> 信任）</td>
                 <td><code>$openspec-propose</code>、<code>$openspec-apply-change</code>、<code>$openspec-archive-change</code></td>
               </tr>
               <tr>
                 <th scope="row">OpenCode</th>
                 <td><code>opencode.jsonc</code> 的 <code>instructions</code></td>
                 <td><code>.agents/skills/rulemason/</code>（不在 <code>/</code> 列表里时，对它说「用 rulemason skill」）</td>
-                <td><code>/opsx-propose</code>、<code>/opsx-apply</code>、<code>/opsx-archive</code></td>
+                <td><code>.opencode/plugins/rulemason-hook.ts</code></td>
+                <td><code>/openspec-propose</code>、<code>/openspec-apply-change</code>、<code>/openspec-archive-change</code></td>
+              </tr>
+              <tr>
+                <th scope="row">Antigravity</th>
+                <td><code>AGENTS.md</code></td>
+                <td><code>.agents/skills/rulemason/</code></td>
+                <td><code>.agents/hooks.json</code></td>
+                <td><code>/openspec-propose</code>、<code>/openspec-apply-change</code>、<code>/openspec-archive-change</code></td>
               </tr>
             </tbody>
           </table>
@@ -390,7 +402,8 @@
           <li><strong>老项目不会一接入就炸。</strong>运行 <code>/rulemason</code> 先建基线，等你确认才写。之后关卡只修新引入的问题。不整条关掉规则，也不提高全局复杂度上限。</li>
           <li><strong>CI 能拦。</strong>规矩副本被改、工具入口缺失、lint 没继承基础规则时，<code>rulemason check</code> 以非 0 退出。只有记录的版本号更旧、副本内容相同时，仍以 0 退出。</li>
           <li><strong>密钥不经过对话。</strong><code>rulemason key</code> 在你自己的终端里输入，不显示，也不进命令历史，写在本机的 <code>~/.config/rulemason/env</code>（POSIX 上权限 600），不进任何仓库。环境变量 <code>TYPESAFE_API_KEY</code> 优先于这个文件。</li>
-          <li><strong>随时能卸。</strong><code>rulemason remove --plan</code> 先看会删什么，确认后再卸。你手改过、已经对不上记录的副本会留下并写在计划里。项目简介、红线和命令表留在 <code>AGENTS.md</code> 里。</li>
+          <li><strong>随时能卸。</strong><code>rulemason remove --plan</code> 先看会删什么，确认后再卸。生成的副本、skill、标记块和 <code>rulemason</code> 添加的 Hook 条目会去掉（保留用户自有 Hook；未修改的 OpenCode 插件才会删除）。你手改过、已经对不上记录的副本会留下并写在计划里。项目简介、红线和命令表留在 <code>AGENTS.md</code> 里。</li>
+          <li><strong>Hook 只合并，不覆盖。</strong>为已选工具生成写后 Hook 时保留原有条目；现有 JSON 损坏时只提示，不强写覆盖。</li>
         </ul>
         <figure>
           <img class="shot live" src="/assets/r6-remove-plan.gif" width="1200" height="980" alt="rulemason remove --plan 只列出卸载计划，工作区没有改动" loading="lazy">
@@ -422,7 +435,7 @@
         </details>
         <details>
           <summary>要联网吗？要付费吗？</summary>
-          <p>规矩、关卡、<code>check</code>、<code>result-check</code> 和 <code>judge --lint-only</code> 都在本机运行。只有开启 Jev 判断时才会联网调用 TypeSafe，key 在 <a href="https://typesafe.ai/">typesafe.ai</a> 申请。收费以该网站当时的说明为准。</p>
+          <p>规矩、关卡、<code>check</code>、<code>hook</code>、<code>result-check</code> 和 <code>judge --lint-only</code> 都在本机运行。只有开启 Jev 判断时才会联网调用 TypeSafe，key 在 <a href="https://typesafe.ai/">typesafe.ai</a> 申请。收费以该网站当时的说明为准。</p>
         </details>
         <details>
           <summary>不懂中文能用吗？</summary>

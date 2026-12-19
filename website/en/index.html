@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>rulemason: Make AI-written code read like a human wrote it.</title>
-  <meta name="description" content="Make AI-written code read like a human wrote it. Rules for AI coding tools, plus a checkpoint after every change. Supports Claude Code, Cursor, Codex, and OpenCode.">
+  <meta name="description" content="Make AI-written code read like a human wrote it. Rules for AI coding tools, plus post-edit hooks and a checkpoint after every change. Supports Claude Code, Cursor, Codex, OpenCode, and Antigravity.">
   <link rel="canonical" href="https://rulemason.com/en/">
   <link rel="alternate" hreflang="en" href="https://rulemason.com/en/">
   <link rel="alternate" hreflang="zh-CN" href="https://rulemason.com/">
@@ -86,16 +86,16 @@
           </div>
           <div class="term-screen" role="log" aria-label="Real output of rulemason init --tools cursor --yes">
             <p class="term-line term-cmd"><span class="tok-prompt">$</span> <span class="cmd-text">rulemason init --tools cursor --yes</span><span class="caret" aria-hidden="true"></span></p>
-            <p class="term-line">项目没有 openspec/，本机也没有 openspec 命令（安装：npm install -g @fission-ai/openspec@latest）；先只接入规则与 lint。</p>
             <p class="term-line tok-head">## 文件计划</p>
-            <p class="term-line">新增 14 个文件：规则副本 9、配置 2、skill 1、入口 2</p>
+            <p class="term-line">新增 18 个文件：规则副本 9、配置 3、skill 4、入口 2</p>
+            <p class="term-line">不会碰：其余 1 个未提交改动不变</p>
             <p class="term-line tok-dim">已种入 result-check 预设（仅首次）：.rulemason/result-check/prose-hygiene.hint.json、.rulemason/result-check/prose-hygiene.strict.json、.rulemason/result-check/product-artifact.hint.json、.rulemason/result-check/product-artifact.strict.json、.rulemason/result-check/verification-walkthrough.hint.json、.rulemason/result-check/verification-walkthrough.strict.json</p>
             <p class="term-line tok-key">补项目信息：在 AI 工具中运行 /rulemason</p>
-            <p class="term-line">本次改动的文件：.rulemason/rules/code-style.md、.rulemason/rules/python.md、.rulemason/rules/workflow-gates.md、.rulemason/rules/cjk-typography.md、.rulemason/rules/result-check-contracts.md、.rulemason/rules/prose-hygiene.md、.rulemason/rules/agent-coding-caution.md、.rulemason/rules/product-artifact-caution.md、.rulemason/lint/ruff-base.toml、.rulemason/README.md、.agents/skills/rulemason/SKILL.md、AGENTS.md、ruff.toml、.rulemason.yaml</p>
+            <p class="term-line">本次改动的文件：.rulemason/rules/code-style.md、.rulemason/rules/python.md、.rulemason/rules/workflow-gates.md、.rulemason/rules/cjk-typography.md、.rulemason/rules/result-check-contracts.md、.rulemason/rules/prose-hygiene.md、.rulemason/rules/agent-coding-caution.md、.rulemason/rules/product-artifact-caution.md、.rulemason/lint/ruff-base.toml、.rulemason/README.md、.agents/skills/rulemason/SKILL.md、.agents/skills/rulemason/cleanup.md、.agents/skills/rulemason/complexity-probe.mjs、.agents/skills/rulemason/complexity-report.mjs、AGENTS.md、ruff.toml、.cursor/hooks.json、.rulemason.yaml</p>
             <p class="term-line">检查点与方案写法需要 OpenSpec：安装后在项目根运行 openspec init，再运行 rulemason update 补齐</p>
             <p class="term-line tok-key">下一步：在 AI 工具中运行 /rulemason，补项目简介、红线并确认命令表。</p>
           </div>
-          <p class="term-note">Real output of <code>rulemason init --tools cursor --yes</code> in a new repo that only had <code>main.py</code>. The command-line text is Chinese.</p>
+          <p class="term-note">Real output (v0.8.54) of <code>rulemason init --tools cursor --yes</code> in a new repo that only had <code>main.py</code>. The command-line text is Chinese.</p>
         </div>
         <div class="install">
           <div class="install-bar">
@@ -104,7 +104,7 @@
             <button type="button" class="copy" hidden data-for="install-cmd" data-done="Copied" data-fail="Could not copy. Select the commands above.">Copy</button>
           </div>
           <p id="copy-status" class="copy-status" role="status"></p>
-          <p class="fine">You need <a href="https://docs.astral.sh/uv/">uv</a> and Python 3.11 or newer. Run <code>rulemason init</code> in the project root: pick your AI tools, read the plan, confirm, then write. A non-interactive terminal must pass both the tools and the confirmation: <code>rulemason init --tools claude,cursor --yes</code>. The tool ids are <code>opencode</code>, <code>claude</code>, <code>cursor</code>, and <code>codex</code>.</p>
+          <p class="fine">You need <a href="https://docs.astral.sh/uv/">uv</a> and Python 3.11 or newer. Run <code>rulemason init</code> in the project root: pick your AI tools, read the plan, confirm, then write. A non-interactive terminal must pass both the tools and the confirmation: <code>rulemason init --tools claude,cursor --yes</code>. The tool ids are <code>opencode</code>, <code>claude</code>, <code>cursor</code>, <code>codex</code>, and <code>antigravity</code>.</p>
         </div>
       </div>
     </div>
@@ -113,7 +113,7 @@
       <div class="wrap">
         <p class="kicker">01</p>
         <h2>The code gets hard to read</h2>
-        <p class="section-lead">rulemason is a set of rules for AI coding tools, plus a checkpoint after every change. It supports Claude Code, Cursor, Codex, and OpenCode. The rules live in the project. The AI follows them when it writes plans, code, and docs.</p>
+        <p class="section-lead">rulemason is a set of rules for AI coding tools, plus post-edit hooks and a checkpoint after every change. It supports Claude Code, Cursor, Codex, OpenCode, and Antigravity. The rules live in the project. The AI follows them when it writes plans, code, and docs.</p>
         <ul class="cards">
           <li>
             <h3><span class="index">01</span>Duplication</h3>
@@ -157,7 +157,7 @@
             <img class="shot still" src="/assets/stills/r7-judge.png" width="1200" height="700" alt="judge --lint-only reports 3 design-doc format issues, then passes after the rejected alternative, risk mitigation, and rollback note are added" loading="lazy">
             <figcaption>rulemason judge --lint-only</figcaption>
           </figure>
-          <p>The copy check runs when UI copy changed and judgment is enabled. Banned phrases and short labels are checked locally. Longer copy is sent to Jev only when a key is set. Without judgment it is skipped, and the report says the judgment layer is not installed (判断层未装).</p>
+          <p>Chinese typography and stock-phrase checks run deterministically and offline via <code>rulemason result-check --file</code> and post-edit hooks (no model call, no judgment layer required; the prose-hygiene rule ships five writing principles and three fact-preserving examples, defaulting to hint). UI long-copy checks need judgment enabled: banned phrases and short labels are checked locally, longer copy goes to Jev only with a key, and without judgment it is skipped with the report noting 判断层未装.</p>
           <figure>
             <img class="shot live" src="/assets/r8-result-check.gif" width="1200" height="700" alt="result-check flags a stock closing line and Chinese typography, then passes after the text is fixed" loading="lazy">
             <img class="shot still" src="/assets/stills/r8-result-check.png" width="1200" height="700" alt="result-check flags a stock closing line and Chinese typography, then passes after the text is fixed" loading="lazy">
@@ -201,13 +201,13 @@
               <h3>Plan</h3>
             </div>
             <ol class="chain">
-              <li><p class="node"><code>/opsx:propose</code><br>Write the plan</p></li>
+              <li><p class="node"><code>/openspec-propose</code><br>Write the plan</p></li>
               <li><p class="node decision">Judge the plan<br>Jev only with a key</p></li>
             </ol>
             <ul class="branches">
               <li><span class="tag">Format issue</span><span>Back to the plan. The format check is local and does not call Jev.</span></li>
               <li><span class="tag stop">Red line</span><span>Stop and ask you.</span></li>
-              <li><span class="tag">Pass</span><span><code>/opsx:apply</code> checks again before code. Jev only with a key.</span></li>
+              <li><span class="tag">Pass</span><span><code>/openspec-apply-change</code> checks again before code. Jev only with a key.</span></li>
               <li><span class="tag">No key</span><span>Jev is not called. Local format check; the rest is manual. <code>--lint-only</code> is format only.</span></li>
             </ul>
           </li>
@@ -216,7 +216,7 @@
               <h3>Write code and check it</h3>
             </div>
             <ol class="chain">
-              <li><p class="node">Write code</p></li>
+              <li><p class="node">Edit files<br>Post-edit hook</p></li>
               <li><p class="node">Simplify</p></li>
               <li><p class="node">Independent review</p></li>
               <li><p class="node">ruff</p></li>
@@ -231,7 +231,7 @@
               <li><p class="node">Frontend lint</p></li>
               <li><p class="node">Copy check<br>Needs judgment. Long copy uses Jev only with a key.</p></li>
               <li><p class="node">Write <code>verification.md</code></p></li>
-              <li><p class="node"><code>/opsx:archive</code></p></li>
+              <li><p class="node"><code>/openspec-archive-change</code></p></li>
             </ol>
           </li>
         </ol>
@@ -338,7 +338,7 @@
       <div class="wrap">
         <p class="kicker">06</p>
         <h2>Supported tools</h2>
-        <p class="section-lead"><code>openspec init</code> generates these commands, and the filenames it writes win if a version differs. Claude Code uses a colon. Cursor and OpenCode use a hyphen. Codex only gets skills, invoked with <code>$</code> plus the skill name.</p>
+        <p class="section-lead"><code>openspec init</code> generates these commands, and the filenames it writes win if a version differs. As of OpenSpec 2.0, Claude Code, Cursor, OpenCode, and Antigravity use the skill name (such as <code>/openspec-propose</code>). Codex uses <code>$</code> plus the skill name.</p>
         <div class="table-wrap" tabindex="0" role="region" aria-label="Supported tools. Scroll sideways if needed.">
           <table>
             <thead>
@@ -346,6 +346,7 @@
                 <th scope="col">Tool</th>
                 <th scope="col">Where it reads the rules</th>
                 <th scope="col"><code>/rulemason</code> skill</th>
+                <th scope="col">Post-edit hook</th>
                 <th scope="col">OpenSpec commands</th>
               </tr>
             </thead>
@@ -354,25 +355,36 @@
                 <th scope="row">Claude Code</th>
                 <td><code>CLAUDE.md</code> (which points at <code>AGENTS.md</code> and the rule copies)</td>
                 <td><code>.claude/skills/rulemason/</code></td>
-                <td><code>/opsx:propose</code>, <code>/opsx:apply</code>, <code>/opsx:archive</code></td>
+                <td><code>.claude/settings.json</code></td>
+                <td><code>/openspec-propose</code>, <code>/openspec-apply-change</code>, <code>/openspec-archive-change</code></td>
               </tr>
               <tr>
                 <th scope="row">Cursor</th>
                 <td><code>AGENTS.md</code></td>
                 <td><code>.agents/skills/rulemason/</code></td>
-                <td><code>/opsx-propose</code>, <code>/opsx-apply</code>, <code>/opsx-archive</code></td>
+                <td><code>.cursor/hooks.json</code></td>
+                <td><code>/openspec-propose</code>, <code>/openspec-apply-change</code>, <code>/openspec-archive-change</code></td>
               </tr>
               <tr>
                 <th scope="row">Codex</th>
                 <td><code>AGENTS.md</code></td>
                 <td><code>.agents/skills/rulemason/</code></td>
+                <td><code>.codex/hooks.json</code> (approve once in <code>/hooks</code>)</td>
                 <td><code>$openspec-propose</code>, <code>$openspec-apply-change</code>, <code>$openspec-archive-change</code></td>
               </tr>
               <tr>
                 <th scope="row">OpenCode</th>
                 <td><code>instructions</code> in <code>opencode.jsonc</code></td>
                 <td><code>.agents/skills/rulemason/</code> (if it is not in the <code>/</code> list, say “use the rulemason skill”)</td>
-                <td><code>/opsx-propose</code>, <code>/opsx-apply</code>, <code>/opsx-archive</code></td>
+                <td><code>.opencode/plugins/rulemason-hook.ts</code></td>
+                <td><code>/openspec-propose</code>, <code>/openspec-apply-change</code>, <code>/openspec-archive-change</code></td>
+              </tr>
+              <tr>
+                <th scope="row">Antigravity</th>
+                <td><code>AGENTS.md</code></td>
+                <td><code>.agents/skills/rulemason/</code></td>
+                <td><code>.agents/hooks.json</code></td>
+                <td><code>/openspec-propose</code>, <code>/openspec-apply-change</code>, <code>/openspec-archive-change</code></td>
               </tr>
             </tbody>
           </table>
@@ -391,7 +403,8 @@
           <li><strong>An existing project does not go red on day one.</strong> Run <code>/rulemason</code> to set a baseline. Nothing is written until you confirm. After that, checkpoints fix only problems the new change introduces. No rule is switched off globally, and the global complexity cap is not raised.</li>
           <li><strong>CI can block it.</strong> If a rule copy is edited, a tool entry point is missing, or lint does not extend the base rules, <code>rulemason check</code> exits non-zero. If the recorded version is older and the copy contents match, the exit code stays 0.</li>
           <li><strong>Secrets stay out of the chat.</strong> <code>rulemason key</code> reads the key in your own terminal, does not echo it, and does not put it in shell history. It is stored in <code>~/.config/rulemason/env</code> on this machine (mode 600 on POSIX) and is never committed. The environment variable <code>TYPESAFE_API_KEY</code> takes priority over that file.</li>
-          <li><strong>You can remove it.</strong> <code>rulemason remove --plan</code> shows what would be deleted and changes nothing. A copy you edited, so it no longer matches the recorded checksum, is kept and listed. The project summary, red lines, and command table stay in <code>AGENTS.md</code>.</li>
+          <li><strong>You can remove it.</strong> <code>rulemason remove --plan</code> shows what would be deleted and changes nothing. Generated copies, skills, marker blocks, and the hook entries rulemason added go away (your own hooks stay untouched; the OpenCode plugin is deleted only if unmodified). A copy you edited, so it no longer matches the recorded checksum, is kept and listed. The project summary, red lines, and command table stay in <code>AGENTS.md</code>.</li>
+          <li><strong>Hooks merge, never overwrite.</strong> Adding post-edit hooks for your selected tools keeps your existing entries; malformed JSON is reported and never overwritten.</li>
         </ul>
         <figure>
           <img class="shot live" src="/assets/r6-remove-plan.gif" width="1200" height="980" alt="rulemason remove --plan lists the removal plan and leaves the worktree unchanged" loading="lazy">
@@ -423,7 +436,7 @@
         </details>
         <details>
           <summary>Does it need a network? Does it cost money?</summary>
-          <p>The rules, the checkpoints, <code>check</code>, <code>result-check</code>, and <code>judge --lint-only</code> all run on your machine. Only Jev judgment calls TypeSafe over the network, and the key comes from <a href="https://typesafe.ai/">typesafe.ai</a>. Pricing is whatever that site says at the time.</p>
+          <p>The rules, the checkpoints, <code>check</code>, <code>hook</code>, <code>result-check</code>, and <code>judge --lint-only</code> all run on your machine. Only Jev judgment calls TypeSafe over the network, and the key comes from <a href="https://typesafe.ai/">typesafe.ai</a>. Pricing is whatever that site says at the time.</p>
         </details>
         <details>
           <summary>Can I use it if I do not read Chinese?</summary>

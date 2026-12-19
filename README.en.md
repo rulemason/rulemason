@@ -14,7 +14,7 @@
 
 Writing code with AI is fast. The hard part comes months later. Features pile up, and the code gets harder to follow: the same logic is copied several times, functions and parameters nobody calls stay where they are, and “we might need this later” adds another layer of abstraction. In the end even the engineers struggle to read it. It no longer looks like code a person wrote. Bugs are hard to trace, and the result is awkward to turn into material you would show someone else.
 
-**rulemason is a set of rules for AI coding tools, plus a checkpoint after every change.** It supports Claude Code, Cursor, Codex, OpenCode, and Antigravity. The rules live in the project, and the AI follows them when it writes plans, code, and docs. After the code is written, the checkpoints have the AI simplify the change, ask an independent reviewer to read it, then run lint and tests. The change is done when those pass.
+**rulemason is a set of rules for AI coding tools, plus a checkpoint after every change.** It supports Claude Code, Cursor, Codex, OpenCode, and Antigravity. The rules live in the project, and the AI follows them when it writes plans, code, and docs. After a file is edited, a post-edit hook runs fast local checks (ruff, ESLint, CJK typography, and prose-hygiene hints). At the end of a change, the checkpoints have the AI simplify the change, ask an independent reviewer to read it, then run lint and tests. The change is done when those pass.
 
 ### Why I built it
 
@@ -27,7 +27,7 @@ So I wrote these rules to constrain the AI: keep the code concise, the logic sim
 - **Less code.** After each change, the AI first removes duplication, dead code, extra abstraction, and roundabout logic in that change. The requirements and the observable behavior stay the same.
 - **Logic you can read.** Nine writing rules. Examples: the first line of each file says what the file is for, the main flow is commented step by step, logic that appears a second time is extracted into a function, and unused parameters and functions are not left behind. Python is checked with ruff. React is checked with ESLint.
 - **Easier debugging.** Errors are not swallowed inside the program; only the outermost layer handles them. Before fixing a bug, reproduce it and find the cause. Before saying it is fixed, the verification command has to have been run in that same turn.
-- **Docs are constrained too.** PRDs, plans, and specs have a fixed shape: state what this change will not do, write down the rejected alternative for each decision, pair each risk with a mitigation, and say how a rollout rolls back. Chinese typography and stock phrases can be checked with a command.
+- **Docs are constrained too.** PRDs, plans, and specs have a fixed shape: state what this change will not do, write down the rejected alternative for each decision, pair each risk with a mitigation, and say how a rollout rolls back. The prose-hygiene rule ships five writing principles and three fact-preserving before/after examples. Chinese typography and stock phrases can be checked with a command or post-edit hook.
 - **Code you can hand to someone.** The structure is clear, the comments are in place, and each change keeps a check record. That saves time when you prepare a 软著 or patent filing. rulemason only looks after code and doc quality. It does not guarantee that any application will be approved.
 
 [![PyPI](https://img.shields.io/pypi/v/rulemason)](https://pypi.org/project/rulemason/)
@@ -59,7 +59,7 @@ This sets up the current directory. To set up another directory, run `rulemason 
 After that, develop as usual. On the OpenSpec path the AI runs the checkpoints from the rules, so you do not have to remember the commands:
 
 ```txt
-/openspec-propose <name>         # write the plan (Claude Code, Cursor, OpenCode; Codex: $openspec-propose)
+/openspec-propose <name>         # write the plan (Claude Code, Cursor, OpenCode, Antigravity; Codex: $openspec-propose)
 /openspec-apply-change <name>   # write the code, then simplify, review, lint, and test
 /openspec-archive-change <name> # archive
 ```
@@ -74,7 +74,7 @@ After that, develop as usual. On the OpenSpec path the AI runs the checkpoints f
 |---|---|---|
 | Code keeps growing | Duplication, dead code, and extra abstraction accumulate | Each change is simplified, then handed to an independent reviewer |
 | Where the rules live | Separate copies in `CLAUDE.md` and `AGENTS.md`, synced by hand | Maintained in one place; every tool reads the same read-only copy, committed with the project |
-| The AI says it is done | You run lint, tests, and a line-by-line review yourself | ruff, tests, and frontend lint run, must-fix issues are fixed, then the review runs again |
+| The AI says it is done | You run lint, tests, and a line-by-line review yourself | Post-edit hooks catch issues right away; ruff, tests, and frontend lint run at the end, must-fix issues are fixed, then the review runs again |
 | Before any code | Whether the plan is good is up to you | With judgment on, the plan is checked when it is written and again before code; a red line stops and waits for you |
 | Someone edits a rule | Nobody notices | `rulemason check` exits non-zero, so CI can block it |
 | An existing project | Lint is red and there is no place to start | Set a baseline first; later checkpoints fix only problems the new change introduces |
@@ -104,7 +104,7 @@ flowchart TB
   end
   subgraph build["Write code and check it"]
     direction LR
-    D["write code"] --> E["simplify"] --> F["independent review"] --> G["ruff"] --> H["tests"]
+    D["edit files<br/>hook: ruff / eslint / CJK / prose hint"] --> E["simplify"] --> F["independent review"] --> G["ruff"] --> H["tests"]
   end
   subgraph finish["Finish and archive"]
     direction LR
@@ -135,6 +135,7 @@ All of these are committed with the project. Teammates, cloud agents, and CI can
 | `.rulemason/rules/` | Read-only copies of the rules the project actually uses (a Go project does not receive the Python or React rules) |
 | `.rulemason/lint/` | Base ruff and ESLint rules; your config extends them |
 | `.rulemason/result-check/` | Presets for copy and doc checks (written only the first time; your edits are not overwritten) |
+| Post-edit hook configs | Merged for each selected tool to call `rulemason hook --stdin` or `--file` (see table below) |
 | `AGENTS.md` | Project summary, red lines, command table, and the marked blocks that point at the rules |
 | `CLAUDE.md` | Written when Claude Code is selected |
 | `.claude/skills/rulemason/`, `.agents/skills/rulemason/` | The `/rulemason` skill. Cursor, Codex, OpenCode, and Antigravity share the `.agents/` copy |
@@ -147,13 +148,13 @@ In `AGENTS.md` and `CLAUDE.md`, rulemason owns only the text between `<!-- rulem
 
 ## Supported tools
 
-| Tool | Where it reads the rules | `/rulemason` skill | OpenSpec commands |
-|---|---|---|---|
-| Claude Code | `CLAUDE.md` (which points at `AGENTS.md` and the rule copies) | `.claude/skills/rulemason/` | `/openspec-propose`, `/openspec-apply-change`, `/openspec-archive-change` |
-| Cursor | `AGENTS.md` | `.agents/skills/rulemason/` | `/openspec-propose`, `/openspec-apply-change`, `/openspec-archive-change` |
-| Codex | `AGENTS.md` | `.agents/skills/rulemason/` | `$openspec-propose`, `$openspec-apply-change`, `$openspec-archive-change` |
-| OpenCode | `instructions` in `opencode.jsonc` | `.agents/skills/rulemason/` (if it is not in the `/` list, say “use the rulemason skill”) | `/openspec-propose`, `/openspec-apply-change`, `/openspec-archive-change` |
-| Antigravity | `AGENTS.md` | `.agents/skills/rulemason/` | `/openspec-propose`, `/openspec-apply-change`, `/openspec-archive-change` |
+| Tool | Where it reads the rules | `/rulemason` skill | Post-edit hook | OpenSpec commands |
+|---|---|---|---|---|
+| Claude Code | `CLAUDE.md` (which points at `AGENTS.md` and the rule copies) | `.claude/skills/rulemason/` | `.claude/settings.json` | `/openspec-propose`, `/openspec-apply-change`, `/openspec-archive-change` |
+| Cursor | `AGENTS.md` | `.agents/skills/rulemason/` | `.cursor/hooks.json` | `/openspec-propose`, `/openspec-apply-change`, `/openspec-archive-change` |
+| Codex | `AGENTS.md` | `.agents/skills/rulemason/` | `.codex/hooks.json` (approve once in `/hooks`) | `$openspec-propose`, `$openspec-apply-change`, `$openspec-archive-change` |
+| OpenCode | `instructions` in `opencode.jsonc` | `.agents/skills/rulemason/` (if it is not in the `/` list, say “use the rulemason skill”) | `.opencode/plugins/rulemason-hook.ts` | `/openspec-propose`, `/openspec-apply-change`, `/openspec-archive-change` |
+| Antigravity | `AGENTS.md` | `.agents/skills/rulemason/` | `.agents/hooks.json` | `/openspec-propose`, `/openspec-apply-change`, `/openspec-archive-change` |
 
 `openspec init` generates these commands, and the filenames it writes win if a version differs. As of OpenSpec 2.0, Claude Code, Cursor, OpenCode, and Antigravity use the skill name, for example `/openspec-propose`. Codex uses `$` plus the skill name. The skills in this repo live in `.agents/skills/`; Claude Code reaches the same files through `.claude/skills/`.
 
@@ -168,7 +169,7 @@ In `AGENTS.md` and `CLAUDE.md`, rulemason owns only the text between `<!-- rulem
 ![After a rule copy is edited, rulemason check exits 1; after update it exits 0](https://raw.githubusercontent.com/rulemason/rulemason/main/docs/assets/r4-check.gif)
 
 - **Secrets stay out of the chat.** `rulemason key` reads the key in your own terminal, does not echo it, and does not put it in shell history. It is stored in `~/.config/rulemason/env` on this machine (mode 600 on POSIX) and is never committed. The environment variable `TYPESAFE_API_KEY` takes priority over that file.
-- **You can remove it.** `rulemason remove --plan` shows what would be deleted and changes nothing; confirm to remove, and add `--yes` in a non-interactive shell. Generated copies, skills, and marker blocks go away. A copy you edited, so it no longer matches the recorded checksum, is kept and listed. The project summary, red lines, and command table stay in `AGENTS.md`. ruff and ESLint base files that are still referenced move to the project's `lint/` directory, and lint results stay the same.
+- **You can remove it.** `rulemason remove --plan` shows what would be deleted and changes nothing; confirm to remove, and add `--yes` in a non-interactive shell. Generated copies, skills, marker blocks, and the hook entries rulemason added go away (your own hooks stay untouched; the OpenCode plugin is deleted only if unmodified). A copy you edited, so it no longer matches the recorded checksum, is kept and listed. The project summary, red lines, and command table stay in `AGENTS.md`. ruff and ESLint base files that are still referenced move to the project's `lint/` directory, and lint results stay the same.
 
 ![rulemason remove --plan lists the removal plan and leaves the worktree unchanged](https://raw.githubusercontent.com/rulemason/rulemason/main/docs/assets/r6-remove-plan.gif)
 
@@ -242,7 +243,7 @@ They focus on different things. Those plugins mainly tell the AI how to plan and
 <details>
 <summary><strong>Does it need a network? Does it cost money?</strong></summary>
 
-The rules, the checkpoints, `check`, `result-check`, and `judge --lint-only` all run on your machine. Only Jev judgment calls TypeSafe over the network, and the key comes from https://typesafe.ai/. Pricing is whatever that site says at the time.
+The rules, the checkpoints, `check`, `hook`, `result-check`, and `judge --lint-only` all run on your machine. Only Jev judgment calls TypeSafe over the network, and the key comes from https://typesafe.ai/. Pricing is whatever that site says at the time.
 
 </details>
 
@@ -271,7 +272,8 @@ No, and it does not guarantee that any application will be approved. What it can
 | Diagnose leftovers in the whole repo, or clean one module | `/rulemason cleanup` |
 | Configure the key once, when you enable judgment | `rulemason key` |
 | Judge one plan by hand | `rulemason judge --change <name>` |
-| Check a piece of text or a structured record | `rulemason result-check --record <record.json> --preset hint` |
+| Fast post-edit check for one file (used by tool hooks or Git hooks) | `rulemason hook --file <file>` |
+| Check a piece of text, a Markdown file, or a structured record | `rulemason result-check --file <doc.md> --preset hint` |
 | Stop using it in this project | `rulemason remove` |
 
 ## Advanced
@@ -321,14 +323,14 @@ To clear what remains, run `/rulemason cleanup`. With no module name it only dia
 <details>
 <summary><strong>Chinese typography and stock phrases (result-check)</strong></summary>
 
-`rulemason result-check` checks a text or a structured record that already exists. The result is deterministic and does not call a model.
+`rulemason result-check` checks a plain-text or Markdown file (`--file <doc.md>`) or an existing structured record (`--record <record.json>`). The result is deterministic and does not call a model.
 
 - `--preset hint` / `--preset strict` (also `prose-hygiene.hint` / `prose-hygiene.strict`) checks stock phrases, such as a closing `希望对你有帮助`. The default hint only warns. strict exits non-zero on a hit.
 - `--preset product-artifact.hint` / `product-artifact.strict` checks that a PRD or requirements doc has sections such as “non-goals” and “acceptance criteria”. It checks structure only. It does not prove the requirements are right.
 - `--preset verification-walkthrough.hint` / `verification-walkthrough.strict` checks that a walkthrough has sections such as an observable expectation and a list of gaps. A heading does not mean the product was tested.
 - To check Chinese typography, write your own requirements with `type: cjk_typography`: a space between Han characters and Latin letters, no fullwidth digits, no stacked punctuation, and the rest of the rules.
 
-`init` and `update` only distribute these rules and presets. They do not scan the repo, and they do not change the exit code of `check`. Add `--help` for the full scope and the exit codes: 0 is a pass (warnings allowed), 1 is a failure or an item that could not be judged, 2 is bad input.
+`init` and `update` do not scan the whole repo or change the exit code of `check`. They do merge post-edit hooks for your selected tools so edits to `.md` / `.mdx` run `rulemason hook` automatically (CJK typography strict, prose hygiene hint by default). Existing hook entries are preserved, and malformed JSON is never overwritten. Add `--help` for the full scope and the exit codes: 0 is a pass (warnings allowed), 1 is a failure or an item that could not be judged, 2 is bad input.
 
 ![result-check flags a stock closing line and Chinese typography, then passes after the text is fixed](https://raw.githubusercontent.com/rulemason/rulemason/main/docs/assets/r8-result-check.gif)
 
