@@ -1,14 +1,33 @@
-<!-- 文案卫生：给人读的套话滤镜。项目经 rulemason 生成的 .rulemason/ 副本引用：不把正文抄进项目指令，不手改副本 -->
+<!-- 文案卫生：给人读的套话滤镜与写作原则。项目经 rulemason 生成的 .rulemason/ 副本引用：不把正文抄进项目指令，不手改副本 -->
 
-写给人读的正文（产品文案、说明、方案叙述）时阅读。确定性手段：`rulemason result-check` 的 `prose_hygiene`。
+写给人读的正文（README、产品说明、方案叙述、对外摘要）时阅读。本文件是**事前写作指导**与**可选检查说明**，**不是作者判别**；不要求自动改写事实。证据边界与禁编造见 `product-artifact-caution.md`。
 
-**何时会跑：** 仅当有人调用 `result-check` 且 requirements（或 `--preset`）含 `type: prose_hygiene`。init/update **不会**自动对仓库扫文或改 CI 退出码。`rulemason check` 巡检副本一致性，**不**跑本检查。
+## 写作原则（人工/AI 自觉，无正则门禁）
 
-**默认 severity=`hint`：** 命中记「提示」，单独不导致非零退出（开箱提示、不阻断 CI）。需要门禁时显式 `severity: strict` 或 `--preset strict`。非法配置仍为 exit 2；同次其他失败/无法判断仍非零——提示不吞错。
+1. **去铺垫与拔高**：删掉导游式开场、客服式尾缀，以及无证据的意义形容（如「重要里程碑」「全面提升」）。
+2. **用平实动词**：能写「是 / 有 / 负责 / 改了」，不写「作为……的核心载体」「具备……的能力」。
+3. **砍假深度尾巴**：删掉句末凑字数的「从而凸显了……」「进一步体现了……」。
+4. **按语义排版**：两三句话能连贯讲清时直接写成段落，不为凑格式拆成连续的粗体冒号列表，也不硬凑三连排比。
+5. **只做减法，不吐审计过程**：删套话时不得丢失或编造数据、条件与限制；直接输出正文，不附带「去 AI 味自检」说明。
 
-**推荐短名（预设默认）：** `chatbot_closer`、`signpost_opener`、`not_just_contrast`。
-**高级可选（默认关闭）：** `em_dash`（破折号误报高，**不等于**去 AI 味）。
+## 改法对照（只删泡沫，不增事实）
+
+- 绕系动词与假尾巴：`该模块作为配置解析的核心载体，具备校验 YAML 的能力，从而凸显了边界检查的重要性。` →「该模块负责校验 YAML 配置。」
+- 无意义造势：`这不只是调整缓存键，更是迈向高性能架构的重要一步。` →「本次调整了缓存键。」（有实测数据再补数字，不编造。）
+- 机械列表 → 段落：把三个各占一行的 `- **可读性：** ……` 与 `- **稳定性：** ……` 压成两句直白的话，说清改了什么、对使用者有什么影响。
+
+## 确定性检查（`result-check`）
+
+仅当调用 `rulemason result-check` 且 requirements（或 `--preset`）含 `type: prose_hygiene` 时运行；`init`/`update` **不会**自动扫仓或改 CI 退出码，`rulemason check` 巡检副本一致性，**不**跑本检查。
+
+- **默认 `severity=hint`：** 命中记「提示」，单独不导致非零退出（开箱提示、不阻断 CI）。需要门禁时显式 `severity: strict` 或 `--preset strict`。非法配置仍为 exit 2；同次其他失败/无法判断仍非零——提示不吞错。
+- **推荐短名（预设默认）：**
+  - `chatbot_closer`：客服式对话尾缀（如 `希望对你有帮助`、`let me know if you have any questions`）。
+  - `signpost_opener`：导游式开场（如 `让我们深入了解`、`let's dive in`）。
+  - `not_just_contrast`：机械对照句式（如 `不只是……更是……`、`not just ... but ...`）。
+- **高级可选（默认关闭）：**
+  - `em_dash`：破折号检测（误报高，**不等于**去 AI 味）。
 
 反例可放行内代码，或 `<!-- rulemason-disable -->` / `<!-- rulemason-disable 短名 -->` 配对 enable。可选 allowlist、path、max_hits。
 
-**不是作者判别**；不自动改字或改事实。种子预设：`.rulemason/result-check/prose-hygiene.hint.json` 与 `.strict.json`（仅首次写入，不覆盖已有）。
+种子预设：`.rulemason/result-check/prose-hygiene.hint.json` 与 `.strict.json`（仅首次写入，不覆盖已有）。

@@ -15,7 +15,7 @@ from string import Template
 
 import yaml
 
-from rulemason import banner, check, select
+from rulemason import banner, check, select, tool_hooks
 from rulemason import key as key_cmd
 from rulemason.check import BlockError, block_body, find_block, for_languages, markers
 from rulemason.judge import judge as engine
@@ -646,6 +646,9 @@ def plan_removed_entries(root: Path, files: list[str], old: list[str], new: list
                 plan.deletes.append(rel)
             else:
                 plan.notes.append(f"{rel} 改过，取消 OpenCode 后保留，请自行删去其中指向 {COPY_DIR}/ 的 instructions")
+    removed_tools = [t for t in old if t not in new]
+    if removed_tools:
+        tool_hooks.plan_remove_tools(root, removed_tools, plan)
 
 
 def drop_block(text: str, name: str) -> str:
@@ -723,6 +726,7 @@ def plan_fill(root: Path, files: list[str], tools: list[str], copies: list[str],
         plan_workflow_spec(root, plan)
     plan_lint(root, files, plan)
     plan_gitignore(root, tools, copies, plan)
+    tool_hooks.plan_install(root, tools, plan)
 
 
 def build_plan(root: Path, manifest: dict | None, tools: list[str]) -> Plan:

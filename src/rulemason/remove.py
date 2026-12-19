@@ -8,7 +8,7 @@ from pathlib import Path
 
 import yaml
 
-from rulemason import check
+from rulemason import check, tool_hooks
 from rulemason.init import (
     JSON_STRING,
     Plan,
@@ -195,6 +195,7 @@ def build_removal(root: Path, manifest: dict) -> Plan:
     keep_agents_import(root, plan)
     plan_opencode_removal(root, files, plan)
     plan_operations_removal(root, plan)
+    tool_hooks.plan_remove_tools(root, manifest.get("tools") or [], plan)
     plan.notes += project_content_notes(root, moved, plan)
     # 种子预设不进清单，卸载时仍删除已知文件名（避免留下空的 .rulemason/）
     for filename in RESULT_CHECK_PRESETS:

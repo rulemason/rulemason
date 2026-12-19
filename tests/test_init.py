@@ -453,7 +453,7 @@ def test_adding_tool_only_adds_its_entry(project):
     commit(project)
     _init(project, "claude,cursor")
     changed = {line[3:] for line in git(project, "status", "--porcelain", "--untracked-files=all").splitlines()}
-    assert changed == {".rulemason.yaml"} | {f".agents/skills/rulemason/{rel}" for rel in shared.SKILL_FILES}
+    assert changed == {".rulemason.yaml", ".cursor/hooks.json"} | {f".agents/skills/rulemason/{rel}" for rel in shared.SKILL_FILES}
 
 
 def test_removing_tool_deletes_untouched_copies_and_keeps_edited(project, capsys):
@@ -1120,7 +1120,7 @@ def test_yes_without_openspec_installs_rules_layer_only(tmp_path, fake_openspec,
     write(root, "main.py", "x = 1\n")
     assert _init(root) == 0
     assert not fake_openspec.exists() and not (root / "openspec").exists()
-    assert sorted(p.name for p in (root / ".claude").iterdir()) == ["skills"]
+    assert sorted(p.name for p in (root / ".claude").iterdir()) == ["settings.json", "skills"]
     assert "还没有接 OpenSpec" in (root / "AGENTS.md").read_text(encoding="utf-8")
     assert "需要 OpenSpec" in capsys.readouterr().out
     text, code = check.run(root)

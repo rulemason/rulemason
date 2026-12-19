@@ -10,6 +10,7 @@ from rulemason import (
     __version__,
     banner,
     check,
+    hook,
     init,
     key,
     remove,
@@ -71,11 +72,13 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("judge", add_help=False, help="判断 change 产物或界面文案（rulemason judge --help 查看参数）")
     p_result = sub.add_parser(
         "result-check",
-        help="对调用方提供的已发生运行记录做确定性检查（本地、不调模型）",
+        help="对调用方提供的运行记录或文本文件做确定性检查（本地、不调模型）",
         epilog=_RESULT_CHECK_EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    p_result.add_argument("--record", required=True, help="运行记录 JSON 路径（调用方提供）")
+    src_group = p_result.add_mutually_exclusive_group(required=True)
+    src_group.add_argument("--record", help="运行记录 JSON 路径（调用方提供）")
+    src_group.add_argument("--file", help="直接检查的 UTF-8 文本或 Markdown 文件路径（与 --record 二选一）")
     p_result.add_argument("--requirements", help="检查要求 JSON 路径（与 --preset 二选一）")
     p_result.add_argument(
         "--preset",
@@ -96,6 +99,10 @@ def main(argv: list[str] | None = None) -> None:
         ),
     )
     p_result.add_argument("--json", action="store_true", help="只输出机器可读 JSON（schema 自有，不改 check --json）")
+    p_hook = sub.add_parser("hook", help="单文件写后快检入口（按后缀路由 ruff / eslint / 中文排版 / 文案卫生，本地不联网）")
+    hook_src = p_hook.add_mutually_exclusive_group(required=True)
+    hook_src.add_argument("--file", help="被修改的文件路径")
+    hook_src.add_argument("--stdin", action="store_true", help="从 stdin 读取各 AI 工具写后 Hook 的 JSON 载荷")
     argv = sys.argv[1:] if argv is None else argv
     if not argv and banner.interactive():
         # 终端里不带参数：显示启动画面与常用命令；脚本里交给 argparse 照旧报用法错误
@@ -133,45 +140,52 @@ def _dispatch(args: argparse.Namespace) -> int:
         return update.run(root, args.yes, args.dry_run, args.json)
     if args.command == "result-check":
         return _run_result_check(args)
+    if args.command == "hook":
+        out, err, code = hook.run_stdin(sys.stdin.read()) if args.stdin else hook.run(Path(args.file))
+        if out:
+            print(out)
+        if err:
+            print(err, file=sys.stderr)
+        return code
     text, code = check.run(root, args.json)
     print(text)
     return code
 
 
+def _load_result_check_report(args: argparse.Namespace) -> result_check.CheckReport:
+    try:
+        record = (
+            result_check.load_text_record(Path(args.file))
+            if args.file
+            else result_check.load_json(Path(args.record))
+        )
+        if args.preset:
+            from rulemason.shared import resolve_result_check_preset
+
+            root = find_root(Path.cwd().resolve())
+            resolved = resolve_result_check_preset(root, args.preset)
+            requirements = (
+                result_check.load_json(resolved)
+                if isinstance(resolved, Path)
+                else json.loads(resolved)
+            )
+        else:
+            requirements = result_check.load_json(Path(args.requirements))
+    except FileNotFoundError as exc:
+        return result_check.input_error_report("输入文件缺失，未执行逐项检查", f"文件不存在：{exc.filename or exc}")
+    except UnicodeDecodeError as exc:
+        return result_check.input_error_report("输入文件不是有效 UTF-8，未执行逐项检查", str(exc))
+    except OSError as exc:
+        return result_check.input_error_report("输入文件不可读，未执行逐项检查", f"无法读取文件：{exc}")
+    except ValueError as exc:
+        return result_check.input_error_report("输入损坏，未执行逐项检查", str(exc))
+    return result_check.run_check(record, requirements)
+
+
 def _run_result_check(args: argparse.Namespace) -> int:
     if bool(args.requirements) == bool(args.preset):
         raise ValueError("result-check 须指定 --requirements 或 --preset 之一（不能同时、不能都缺）")
-    record_path = Path(args.record)
-    if args.preset:
-        from rulemason.shared import find_root, resolve_result_check_preset
-
-        root = find_root(Path.cwd().resolve())
-        resolved = resolve_result_check_preset(root, args.preset)
-        if isinstance(resolved, Path):
-            report = result_check.run_files(record_path, resolved)
-        else:
-            # 包内模板：无项目种子时直接喂正文，记录文件错误归一为 exit 2
-            try:
-                report = result_check.run_check(
-                    result_check.load_json(record_path),
-                    json.loads(resolved),
-                )
-            except FileNotFoundError as exc:
-                report = result_check.CheckReport(
-                    schema=result_check.SCHEMA, overall_pass=False,
-                    exit_code=result_check.EXIT_INPUT_ERROR, items=[],
-                    limits="输入文件缺失，未执行逐项检查",
-                    input_errors=[f"文件不存在：{exc.filename or exc}"],
-                )
-            except (OSError, ValueError) as exc:
-                report = result_check.CheckReport(
-                    schema=result_check.SCHEMA, overall_pass=False,
-                    exit_code=result_check.EXIT_INPUT_ERROR, items=[],
-                    limits="输入损坏，未执行逐项检查",
-                    input_errors=[str(exc)],
-                )
-    else:
-        report = result_check.run_files(record_path, Path(args.requirements))
+    report = _load_result_check_report(args)
     if args.json:
         print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
     else:

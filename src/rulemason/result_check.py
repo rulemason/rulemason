@@ -1006,27 +1006,30 @@ def render_human(report: CheckReport) -> str:
     return "\n".join(lines)
 
 
+def load_text_record(path: Path) -> dict[str, Any]:
+    """读取 UTF-8 文本/Markdown 文件并构造 result-check 记录。"""
+    text = path.read_text(encoding="utf-8")
+    return {"text": text, "source": {"kind": "file", "id": str(path)}}
+
+
+def input_error_report(limits: str, message: str) -> CheckReport:
+    """构造统一的输入错误报告（exit 2）。"""
+    return CheckReport(
+        schema=SCHEMA, overall_pass=False, exit_code=EXIT_INPUT_ERROR,
+        items=[], source={}, scope="", limits=limits,
+        input_errors=[message],
+    )
+
+
 def run_files(record_path: Path, requirements_path: Path) -> CheckReport:
     """从两个 JSON 文件运行检查；缺文件或损坏 JSON 归一为输入错误（exit 2）。"""
     try:
         record_raw = load_json(record_path)
         requirements_raw = load_json(requirements_path)
     except FileNotFoundError as exc:
-        return CheckReport(
-            schema=SCHEMA, overall_pass=False, exit_code=EXIT_INPUT_ERROR,
-            items=[], source={}, scope="", limits="输入文件缺失，未执行逐项检查",
-            input_errors=[f"文件不存在：{exc.filename or exc}"],
-        )
+        return input_error_report("输入文件缺失，未执行逐项检查", f"文件不存在：{exc.filename or exc}")
     except OSError as exc:
-        return CheckReport(
-            schema=SCHEMA, overall_pass=False, exit_code=EXIT_INPUT_ERROR,
-            items=[], source={}, scope="", limits="输入文件不可读，未执行逐项检查",
-            input_errors=[f"无法读取文件：{exc}"],
-        )
+        return input_error_report("输入文件不可读，未执行逐项检查", f"无法读取文件：{exc}")
     except ValueError as exc:
-        return CheckReport(
-            schema=SCHEMA, overall_pass=False, exit_code=EXIT_INPUT_ERROR,
-            items=[], source={}, scope="", limits="输入损坏，未执行逐项检查",
-            input_errors=[str(exc)],
-        )
+        return input_error_report("输入损坏，未执行逐项检查", str(exc))
     return run_check(record_raw, requirements_raw)

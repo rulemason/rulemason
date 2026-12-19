@@ -13,7 +13,7 @@ import pytest
 import yaml
 from conftest import write
 
-from rulemason import check, init, shared
+from rulemason import check, init, prose_hygiene, shared
 
 ROOT = shared.SOURCE_ROOT
 TEMPLATES = shared.TEMPLATES
@@ -733,3 +733,11 @@ def test_skill_and_readmes_cover_ci_gate_verification_and_fill():
         doc = (ROOT / name).read_text(encoding="utf-8")
         assert snippet in doc and "uv run ruff check ." in doc and "uv run pytest" in doc, name
         assert "rulemason==<版本>" not in doc and "rulemason==<version>" not in doc, name
+
+
+def test_prose_hygiene_rule_doc_covers_known_rules_and_passes_self_check():
+    doc = (ROOT / "rules/prose-hygiene.md").read_text(encoding="utf-8")
+    for rule in sorted(prose_hygiene.KNOWN_RULES):
+        assert f"`{rule}`" in doc, rule
+    assert prose_hygiene.find_hits(doc, list(prose_hygiene.RECOMMENDED_RULES)) == []
+

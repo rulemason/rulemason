@@ -583,3 +583,37 @@ def test_yaomancy_steps_fixtures_exit_codes():
     invalid = run_files(FIX / "steps_ok.json", FIX / "requirements_steps_invalid.json")
     assert invalid.overall_pass is False
     assert invalid.exit_code == EXIT_INPUT_ERROR
+
+
+def test_result_check_file_preset_hint_and_strict(tmp_path, capsys):
+    doc = tmp_path / "note.md"
+    doc.write_text("整理完毕，希望对你有帮助。\n", encoding="utf-8")
+
+    assert run_cli("result-check", "--file", str(doc), "--preset", "hint", "--json") == EXIT_OK
+    hint_data = json.loads(capsys.readouterr().out)
+    assert hint_data["overall_pass"] is True
+    assert hint_data["items"][0]["status"] == "提示"
+
+    assert run_cli("result-check", "--file", str(doc), "--preset", "strict", "--json") == EXIT_NOT_PASS
+    strict_data = json.loads(capsys.readouterr().out)
+    assert strict_data["overall_pass"] is False
+    assert strict_data["items"][0]["status"] == STATUS_FAIL
+
+
+def test_result_check_file_and_record_mutually_exclusive(tmp_path):
+    doc = tmp_path / "note.md"
+    doc.write_text("内容\n", encoding="utf-8")
+    rec = tmp_path / "rec.json"
+    rec.write_text(json.dumps({"text": "内容"}), encoding="utf-8")
+
+    assert run_cli("result-check", "--record", str(rec), "--file", str(doc), "--preset", "hint") != 0
+    assert run_cli("result-check", "--preset", "hint") != 0
+
+
+def test_result_check_file_missing_and_invalid_utf8(tmp_path):
+    assert run_cli("result-check", "--file", str(tmp_path / "nope.md"), "--preset", "hint") == EXIT_INPUT_ERROR
+
+    binary = tmp_path / "bad.bin"
+    binary.write_bytes(b"\xff\xfe\x00\x01")
+    assert run_cli("result-check", "--file", str(binary), "--preset", "hint") == EXIT_INPUT_ERROR
+
