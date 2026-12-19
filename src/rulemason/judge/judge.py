@@ -494,8 +494,11 @@ def extract_i18n(html: str, lang: str) -> dict[str, str]:
     整个 I18N 对象字面量是合法 JSON5（裸键、双引号字符串、数组、尾逗号），整体交给 json5 解析，
     不用正则模拟 JS 词法；数组值是术语表，不审。解析失败带位置退出，不静默漏审。
     """
-    start = html.index("{", html.index("const I18N ="))
-    end = html.index("\n};", start) + 2
+    try:
+        start = html.index("{", html.index("const I18N ="))
+        end = html.index("\n};", start) + 2
+    except ValueError:
+        sys.exit(fail("文案文件里没有「const I18N = {」开头、行首「};」结尾的对象，无法审查"))
     try:
         i18n = json5.loads(html[start:end])
     except ValueError as e:

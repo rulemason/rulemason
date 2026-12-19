@@ -671,18 +671,30 @@ def _eval_field(check: dict[str, Any], structured: Any, provided: bool) -> ItemR
     return _apply_field_constraints(check, path, value)
 
 
-def _cjk_body(
-    check: dict[str, Any], text: str | None, text_ok: bool, structured: Any, struct_ok: bool,
+def _max_hits(check: dict[str, Any], default: int) -> int:
+    value = check.get("max_hits", default)
+    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+        return default
+    return value
+
+
+def _text_body(
+    check: dict[str, Any],
+    text: str | None,
+    text_ok: bool,
+    structured: Any,
+    struct_ok: bool,
+    config_error_fn: Any,
+    label: str,
 ) -> ItemResult | str:
-    """定位 cjk_typography 正文；需提前返回时给 ItemResult，否则正文 str。"""
+    """定位文本类检查（cjk_typography / prose_hygiene）的正文；需提前返回时给 ItemResult。"""
     cid = check["_id"]
-    err = _cjk.config_error(check)
-    if err:
+    if err := config_error_fn(check):
         return ItemResult(cid, STATUS_INPUT_ERROR, err)
     path = check.get("path")
     if path is not None:
         if not struct_ok:
-            return ItemResult(cid, STATUS_UNKNOWN, "未提供结构化输出，无法判断中文排版")
+            return ItemResult(cid, STATUS_UNKNOWN, f"未提供结构化输出，无法判断{label}")
         if not isinstance(structured, dict):
             return ItemResult(cid, STATUS_FAIL, "结构化输出不可解析为对象")
         kind, value = _resolve_path(structured, path.strip())
@@ -696,11 +708,11 @@ def _cjk_body(
             return ItemResult(cid, STATUS_FAIL, f"路径 {path} 的值不是字符串")
         return value
     if not text_ok:
-        return ItemResult(cid, STATUS_UNKNOWN, "未提供输出正文，无法判断中文排版")
+        return ItemResult(cid, STATUS_UNKNOWN, f"未提供输出正文，无法判断{label}")
     return text or ""
 
 
-def _cjk_hit_payload(body: str, hits: list[Any], max_hits: int) -> tuple[str, str]:
+def _hit_payload(body: str, hits: list[Any], max_hits: int, heading: str) -> tuple[str, str]:
     """生成 explanation 与 evidence（JSON 字符串）；标明真实总数与是否截断。"""
     total = len(hits)
     shown = hits[:max_hits]
@@ -713,16 +725,8 @@ def _cjk_hit_payload(body: str, hits: list[Any], max_hits: int) -> tuple[str, st
             "offset": h.offset, "length": h.length,
         })
     first = rows[0]
-    if truncated:
-        expl = (
-            f"中文排版未通过：共 {total} 处，显示前 {len(rows)} 处"
-            f"（首条 {first['rule']} @ {first['line']}:{first['column']}）"
-        )
-    else:
-        expl = (
-            f"中文排版未通过：共 {total} 处"
-            f"（首条 {first['rule']} @ {first['line']}:{first['column']}）"
-        )
+    suffix = f"，显示前 {len(rows)} 处" if truncated else ""
+    expl = f"{heading}：共 {total} 处{suffix}（首条 {first['rule']} @ {first['line']}:{first['column']}）"
     evidence = json.dumps(
         {"hit_total": total, "hits_truncated": truncated, "hits": rows},
         ensure_ascii=False, separators=(",", ":"),
@@ -734,7 +738,7 @@ def _eval_cjk_typography(
     check: dict[str, Any], text: str | None, text_ok: bool, structured: Any, struct_ok: bool,
 ) -> ItemResult:
     cid = check["_id"]
-    body = _cjk_body(check, text, text_ok, structured, struct_ok)
+    body = _text_body(check, text, text_ok, structured, struct_ok, _cjk.config_error, "中文排版")
     if isinstance(body, ItemResult):
         return body
     if err := _cjk.directive_error(body):
@@ -742,13 +746,10 @@ def _eval_cjk_typography(
     units = check.get("units")
     unit_list = list(units) if isinstance(units, list) else None
     allow = check.get("allowlist") if isinstance(check.get("allowlist"), list) else None
-    max_hits = check.get("max_hits", _cjk.DEFAULT_MAX_HITS)
-    if not isinstance(max_hits, int) or isinstance(max_hits, bool) or max_hits < 1:
-        max_hits = _cjk.DEFAULT_MAX_HITS
     hits = _cjk.find_hits(body, list(check["rules"]), units=unit_list, allowlist=allow)
     if not hits:
         return ItemResult(cid, STATUS_PASS, "中文排版约束通过")
-    expl, evidence = _cjk_hit_payload(body, hits, max_hits)
+    expl, evidence = _hit_payload(body, hits, _max_hits(check, _cjk.DEFAULT_MAX_HITS), "中文排版未通过")
     return ItemResult(cid, STATUS_FAIL, expl, evidence=evidence)
 
 
@@ -765,83 +766,23 @@ def _leaf_missing(structured: Any, path: str) -> bool:
     return False
 
 
-def _prose_body(
-    check: dict[str, Any], text: str | None, text_ok: bool, structured: Any, struct_ok: bool,
-) -> ItemResult | str:
-    cid = check["_id"]
-    err = _prose.config_error(check)
-    if err:
-        return ItemResult(cid, STATUS_INPUT_ERROR, err)
-    path = check.get("path")
-    if path is not None:
-        if not struct_ok:
-            return ItemResult(cid, STATUS_UNKNOWN, "未提供结构化输出，无法判断文案卫生")
-        if not isinstance(structured, dict):
-            return ItemResult(cid, STATUS_FAIL, "结构化输出不可解析为对象")
-        kind, value = _resolve_path(structured, path.strip())
-        if kind == "skip":
-            return ItemResult(cid, STATUS_SKIP, f"路径 {path} 的前缀为 null 或缺失，跳过")
-        if kind == "fail":
-            return ItemResult(cid, STATUS_FAIL, f"路径 {path} 的前缀不可下降为对象")
-        if _leaf_missing(structured, path.strip()):
-            return ItemResult(cid, STATUS_FAIL, f"缺少路径：{path}")
-        if not isinstance(value, str):
-            return ItemResult(cid, STATUS_FAIL, f"路径 {path} 的值不是字符串")
-        return value
-    if not text_ok:
-        return ItemResult(cid, STATUS_UNKNOWN, "未提供输出正文，无法判断文案卫生")
-    return text or ""
-
-
-def _prose_hit_payload(body: str, hits: list[Any], max_hits: int) -> tuple[str, str]:
-    total = len(hits)
-    shown = hits[:max_hits]
-    truncated = total > max_hits
-    rows = []
-    for h in shown:
-        line, col = _prose.offset_to_line_col(body, h.offset)
-        rows.append({
-            "rule": h.rule, "line": line, "column": col,
-            "offset": h.offset, "length": h.length,
-        })
-    first = rows[0]
-    if truncated:
-        expl = (
-            f"文案卫生命中：共 {total} 处，显示前 {len(rows)} 处"
-            f"（首条 {first['rule']} @ {first['line']}:{first['column']}）"
-        )
-    else:
-        expl = (
-            f"文案卫生命中：共 {total} 处"
-            f"（首条 {first['rule']} @ {first['line']}:{first['column']}）"
-        )
-    evidence = json.dumps(
-        {"hit_total": total, "hits_truncated": truncated, "hits": rows},
-        ensure_ascii=False, separators=(",", ":"),
-    )
-    return expl, evidence
-
-
 def _eval_prose_hygiene(
     check: dict[str, Any], text: str | None, text_ok: bool, structured: Any, struct_ok: bool,
 ) -> ItemResult:
     cid = check["_id"]
-    body = _prose_body(check, text, text_ok, structured, struct_ok)
+    body = _text_body(check, text, text_ok, structured, struct_ok, _prose.config_error, "文案卫生")
     if isinstance(body, ItemResult):
         return body
     if err := _prose.directive_error(body):
         return ItemResult(cid, STATUS_INPUT_ERROR, err)
     allow = check.get("allowlist") if isinstance(check.get("allowlist"), list) else None
-    max_hits = check.get("max_hits", _prose.DEFAULT_MAX_HITS)
-    if not isinstance(max_hits, int) or isinstance(max_hits, bool) or max_hits < 1:
-        max_hits = _prose.DEFAULT_MAX_HITS
     severity = check.get("severity", _prose.DEFAULT_SEVERITY)
     if not isinstance(severity, str) or severity not in _prose.KNOWN_SEVERITIES:
         severity = _prose.DEFAULT_SEVERITY
     hits = _prose.find_hits(body, list(check["rules"]), allowlist=allow)
     if not hits:
         return ItemResult(cid, STATUS_PASS, "文案卫生约束通过")
-    expl, evidence = _prose_hit_payload(body, hits, max_hits)
+    expl, evidence = _hit_payload(body, hits, _max_hits(check, _prose.DEFAULT_MAX_HITS), "文案卫生命中")
     if severity == _prose.SEVERITY_STRICT:
         return ItemResult(cid, STATUS_FAIL, expl, evidence=evidence)
     return ItemResult(cid, STATUS_HINT, f"【提示·不阻断】{expl}", evidence=evidence)

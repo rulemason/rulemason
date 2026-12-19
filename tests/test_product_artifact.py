@@ -244,8 +244,14 @@ def test_remove_deletes_product_and_walkthrough_seeds(tmp_path: Path) -> None:
 
 
 def test_wheel_and_sdist_include_resources(tmp_path: Path) -> None:
+    import shutil
     import subprocess
     import tarfile
+
+    import pytest
+
+    if shutil.which("uv") is None:
+        pytest.skip("本机 PATH 没有 uv，跳过打包测试")
 
     repo = Path(__file__).resolve().parents[1]
     dist = tmp_path / "dist"

@@ -339,6 +339,13 @@ def test_js_i18n_copy_reads_one_lang_and_skips_arrays(project):
     assert judge.changed_copy(*judge.copy_config()) == {"title": "易经", "go": "开始"}       # main 上没有这个文件，全部算新增
 
 
+@pytest.mark.parametrize("html", ["<script>const OTHER = {};</script>", "<script>\nconst I18N = {a: 'x'};\n</script>"])
+def test_js_i18n_without_expected_shape_exits_readably(html):
+    with pytest.raises(SystemExit) as exc:
+        judge.extract_i18n(html, "zh-Hans")
+    assert "const I18N = {" in str(exc.value) and "无法审查" in str(exc.value)
+
+
 def test_long_copy_without_copy_rule_goes_review(project, capsys):
     _write(project, "openspec/judgments.yaml", PROJECT_RULE.split("- id: copy-voice")[0])
     _write(project, "openspec/judge.yaml", "copy: {file: web/zh.json, format: json}\n")
