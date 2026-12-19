@@ -741,3 +741,24 @@ def test_prose_hygiene_rule_doc_covers_known_rules_and_passes_self_check():
         assert f"`{rule}`" in doc, rule
     assert prose_hygiene.find_hits(doc, list(prose_hygiene.RECOMMENDED_RULES)) == []
 
+
+def test_cleanup_guidance_revisions_wording():
+    section = (SKILL / "cleanup.md").read_text(encoding="utf-8")
+    for text in (
+        "只抽队列前 5 个未完成模块",
+        "未抽样",
+        "只合抽过样的",
+        "被权限拒绝时先请用户放行这一条",
+        "Python 写明新函数复杂度不超过多少",
+        "状态载体",
+        "对照项目「红线」一节写明碰到哪几条",
+        "rulemason judge --direct <文件>",
+        "分步不每步重跑，计划变了才重跑",
+        "当前提交已变",
+        "以重测数作改前数字",
+        "只读审查",
+        "整个 lint 范围量一遍",
+        "改前数字取自笔记哪一份",
+    ):
+        assert text in section, text
+
