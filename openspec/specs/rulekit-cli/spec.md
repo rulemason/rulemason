@@ -713,7 +713,7 @@ ruff 或 ESLint 配置仍引用 `.rulemason/lint/` 下的副本时，`rulemason 
 
 ### Requirement: 巡检核对最近归档的检查点记录
 
-`rulemason check` 的巡检 SHALL 有一项「最近归档的检查点记录」：在 `openspec/changes/archive/` 里取日期前缀晚于接入日期的归档，再取其中日期最新的那一天归档的全部 change，逐个检查目录里有没有 `verification.md`，以及文件里是否同时写到审查（「审查」或 review）与测试（「测试」或 test）。缺文件或缺其中一项时 SHALL 列出 change 名与缺什么。接入日期之后还没有归档时 SHALL 写「接入后尚未归档，无记录可查」；接入日期推算不出来时 SHALL 不按日期筛。这一项 MUST NOT 影响退出码与下一步；没有已归档 change 时写「一致」。更早的归档 MUST NOT 被检查。
+`rulemason check` 的「最近归档的检查点记录」SHALL 只核对 `openspec/changes/archive/` 中接入日之后最新一天的全部归档。接入日未知时不按接入日筛选。每项须有 `verification.md`。有同目录 `verification.json` 时 SHALL 用验证预设复核原始输入，要求 tests 和 review 均有通过依据，报告失败、缺口、空比较或无效记录，不以文字覆盖，禁止回显记录或执行命令。仅有文字时核对审查（审查或 review）与测试（测试、test 或明确的全量通过及无跳过计数）。问题须列出 change 名和缺项。无归档写「一致」，只有接入当日或更早的归档写「接入后尚未归档，无记录可查」。本项 MUST NOT 改变退出码与下一步。
 
 #### Scenario: 最近一次归档带完整汇报
 - **WHEN** 最新归档的 change 有 `verification.md`，其中写了独立审查两轮的结果与 pytest 的结果
@@ -742,6 +742,14 @@ ruff 或 ESLint 配置仍引用 `.rulemason/lint/` 下的副本时，`rulemason 
 #### Scenario: 接入当天归档的不算
 - **WHEN** 清单记录接入日期 `2026-11-04`，有一个 `2026-11-04-x` 的归档没有 `verification.md`，另有一个 `2026-11-06-y` 的归档带完整汇报
 - **THEN** 只检查 `2026-11-06-y`，这一项写「一致」
+
+#### Scenario: 同目录有验证原始记录
+- **WHEN** 文字写了审查和测试通过，原始记录有失败、缺证或格式错误
+- **THEN** 报告对应问题，退出码和下一步不变
+
+#### Scenario: 老记录只写全量结果
+- **WHEN** 仅有 Markdown 汇报，含审查及全量通过数量和无跳过说明
+- **THEN** 认可记录覆盖并注明文字检查局限
 
 ### Requirement: README 提供英文简版
 
