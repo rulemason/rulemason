@@ -12,6 +12,10 @@
 - **WHEN** 归档后 `openspec validate --specs --strict` 报某条 requirement 正文超过 500 字
 - **THEN** AI 不运行 `rulemason check`，说明变更已移动、主规格已合并，指出是哪条 requirement、为什么不合格，给出改法，等用户决定或按用户已授权的范围修正
 
+#### Scenario: 授权修正后的重验
+- **WHEN** 归档已成功，第一次严格校验失败后用户授权修正主规格
+- **THEN** AI 修正后从严格校验恢复，不重复归档，重验失败仍停止，重验成功才巡检一次并按原条件转述提示
+
 #### Scenario: 还有未完成的任务
 - **WHEN** 要归档的 change 还有 2 条任务没勾
 - **THEN** AI 不归档，说明还差哪两条

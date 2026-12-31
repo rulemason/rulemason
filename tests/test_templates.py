@@ -747,6 +747,7 @@ def test_archive_stops_before_check_on_failure():
     failed = _line(archive, "- **归档成功但校验失败**")
     assert "不运行巡检" in failed and "不重复归档" in failed
     assert "主规格已合并" in failed and "等用户决定" in failed and "已授权" in failed
+    assert "只重跑后两步" in failed and "重验通过才巡检一次" in failed
 
 
 def test_entry_blocks_say_read_before_direct_edits():
