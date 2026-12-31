@@ -360,6 +360,16 @@ rulemason update            # 刷新项目里的副本和入口：每个项目�
 - `--preset verification-walkthrough.hint` / `verification-walkthrough.strict`：检查验证走查里有没有“可观察期望”“差距与待决”这类小节。小节在，不等于已经测过。
 - 自己写检查要求，用 `type: cjk_typography` 检查中文排版：中英文之间加空格、不用全角数字、不叠用标点等。
 
+用内置预设核对脱敏后的验证记录，无需安装项目种子。以下内容保存为 `record.json`，执行 `rulemason result-check --record record.json --preset verification-evidence` 可生成 Markdown 摘要，加 `--json` 可获取逐项报告。工具只核对记录，不执行命令，不验证证据真伪。
+
+```json
+{"schema":1,"scope":"base..HEAD","required":["tests"],
+ "checks":[{"id":"tests","status":"passed","evidence":"pytest 8 passed"}],
+ "before":{"count":1,"failures":[{"id":"test_empty","reason":"expected 1, got 0","rerun":"passed","evidence":"pytest -k test_empty 1 passed"}]}}
+```
+
+`required` 列出必须实际通过的检查。`passed` 需要依据，`failed`、`not_run`、`not_applicable`、`no_changes` 需要 `reason`，未执行还要给出脱敏的补跑方式 `retry`。未采用测试先行时明确写 `"before":null`。采用时逐项记录首因、复跑状态（`passed`、`failed` 或 `not_run`）与依据。核验通过返回 0，缺证、失败或无实际执行返回 1，格式错误或同一清单内标识重复返回 2。
+
 `init` 和 `update` 本身不会全仓扫描你的文档，也不会改变 `check` 的退出码；但会为所选工具合并安装写后 Hook，在编辑 `.md` / `.mdx` 时即时调用 `rulemason hook`（中文排版 strict、文案卫生默认 hint 不阻断）。Hook 合并会保留你原有的配置，损坏 JSON 不强写覆盖。加 `--help` 可以看完整的范围和退出码：0 是通过（可以带提示），1 是未通过或无法判断，2 是输入有误。
 
 ![result-check 标出套话收尾和中文排版问题，改完文字后通过](https://raw.githubusercontent.com/rulemason/rulemason/main/docs/assets/r8-result-check.gif)

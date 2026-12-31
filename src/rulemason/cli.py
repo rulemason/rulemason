@@ -17,6 +17,7 @@ from rulemason import (
     remove,
     result_check,
     update,
+    verification_evidence,
 )
 from rulemason.judge import judge
 from rulemason.shared import find_root
@@ -40,7 +41,8 @@ must_contain / pattern 可选 severity：缺省 strict（缺失仍失败，与 0
 --preset：hint|strict（及 prose-hygiene.*）仍为文案卫生预设；product-artifact.hint|
 product-artifact.strict 为产物结构小节标题提示；verification-walkthrough.hint|
 verification-walkthrough.strict 为验证走查小节标题提示（结构存在 ≠ 质量合格）。
-项目 .rulemason/result-check 种子优先，否则包内模板。init/update 自动分发规则正文，
+verification-evidence 只核验 --record 的结构化验证证据，默认生成 Markdown。
+其他预设项目 .rulemason/result-check 种子优先，否则包内模板。init/update 自动分发规则正文，
 并仅在缺失时种入预设；不会自动扫仓或改 check 退出码，也不声称 init/update 检查文档。
 父路径为 null 或键缺失时，子路径项记未检查/不适用。约束由调用方 requirements 提供。
 旧 structured_keys 等类型语义不变。本期排除 Skill 出现检查。
@@ -96,11 +98,12 @@ def main(argv: list[str] | None = None) -> None:
             "product-artifact.strict",
             "verification-walkthrough.hint",
             "verification-walkthrough.strict",
+            "verification-evidence",
         ),
         help=(
             "预设：hint|strict|prose-hygiene.* 为文案卫生；"
             "product-artifact.* 为产物结构小节提示；"
-            "verification-walkthrough.* 为验证走查小节提示；与 --requirements 二选一"
+            "verification-walkthrough.* 为验证走查小节提示；verification-evidence 核对结构化证据；与 --requirements 二选一"
         ),
     )
     p_result.add_argument("--json", action="store_true", help="只输出机器可读 JSON（schema 自有，不改 check --json）")
@@ -172,6 +175,10 @@ def _run_archive_check(root: Path, args: argparse.Namespace) -> int:
 
 def _load_result_check_report(args: argparse.Namespace) -> result_check.CheckReport:
     try:
+        if args.preset == "verification-evidence":
+            if not args.record:
+                raise ValueError("verification-evidence 需要 --record")
+            return verification_evidence.load_evidence(Path(args.record))
         record = (
             result_check.load_text_record(Path(args.file))
             if args.file
@@ -206,6 +213,8 @@ def _run_result_check(args: argparse.Namespace) -> int:
     report = _load_result_check_report(args)
     if args.json:
         print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
+    elif args.preset == "verification-evidence":
+        print(verification_evidence.render_markdown(report))
     else:
         print(result_check.render_human(report))
     return report.exit_code
