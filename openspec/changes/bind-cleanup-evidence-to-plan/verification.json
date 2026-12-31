@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "change": "bind-cleanup-evidence-to-plan",
+  "scope": "bind-cleanup-evidence-to-plan 本地工作区",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "uv run pytest 共 1165 项通过，零跳过"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "两轮复现运行重排问题，追加授权后按实际读取位置判断，独立复核通过。"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check . 通过"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate bind-cleanup-evidence-to-plan --strict 通过"
+    }
+  ],
+  "before": {
+    "count": 15,
+    "failures": [
+      { "id": "test_plan_drift[shrink]", "reason": "旧证据误获准交付", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_plan_drift[expand]", "reason": "旧证据误获准交付", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_plan_drift[steps]", "reason": "旧证据误获准交付", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_plan_drift[order]", "reason": "旧证据误获准交付", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_plan_drift[command]", "reason": "旧证据误获准交付", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_plan_drift[required]", "reason": "旧证据误获准交付", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_plan_drift[drop_run]", "reason": "旧证据误获准交付", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_append_and_notes", "reason": "缺少计划元数据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_adjustment_and_partial_rerun", "reason": "缺少计划元数据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_obsolete_snapshot[legacy]", "reason": "旧证据误获准交付", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_obsolete_snapshot[digest]", "reason": "缺少计划元数据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_obsolete_snapshot[version]", "reason": "缺少计划元数据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_obsolete_snapshot[unplanned]", "reason": "旧证据误获准交付", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_reordered_retries_also_invalidate_earliest_prefix[False]", "reason": "短计划掩盖后续重排", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_reordered_retries_also_invalidate_earliest_prefix[True]", "reason": "预登记被误作执行进度", "rerun": "passed", "evidence": "专项与全量 pytest 通过" }
+    ]
+  }
+}

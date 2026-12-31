@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 
 function runGit(args, allowed = [0]) {
   const result = spawnSync("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", ...args], {
@@ -295,6 +296,7 @@ function loadPlan(root) {
   if (!cleanLine(plan.base) || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(plan.base)
       || !cleanLine(plan.scope) || !valid(plan.scope) || !plan.required.length
       || !Array.isArray(plan.runs) || !plan.runs.length) throw new Error("计划缺少有效起点、范围或清单");
+  if (plan.adjustments !== undefined && !Array.isArray(plan.adjustments)) throw new Error("计划调整记录无效");
   const files = new Set();
   for (const { file, command } of plan.runs) {
     if (!cleanLine(file) || !/^(step [1-9]\d*|final)\/[^/\\]+\.json$/u.test(file)
@@ -438,6 +440,68 @@ function changedPaths(before, after) {
   }).sort();
 }
 
+function digest(value) {
+  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
+}
+
+function planDigest({ version, steps, required, finalRequired, runs }) {
+  return digest([version, steps, required, finalRequired, runs]);
+}
+
+function planSnapshot(plan) {
+  const record = {
+    version: 1, steps: plan.steps ?? null,
+    required: [...plan.required].sort(), finalRequired: [...plan.finalRequired].sort(),
+    runs: plan.runs.map(({ file, command }) => [file, digest(command)]),
+  };
+  return { ...record, digest: planDigest(record) };
+}
+
+// 原计划已有的每次运行都要保持位置和命令，只有尾部追加不使旧证据失效。
+function planImpact(previous, current, ids) {
+  if (previous.steps !== current.steps || JSON.stringify(previous.required) !== JSON.stringify(current.required)
+      || !previous.runs.every((row, i) => JSON.stringify(row) === JSON.stringify(current.runs[i]))) {
+    return ids;
+  }
+  return ids.filter(id => previous.finalRequired.includes(id) !== current.finalRequired.includes(id));
+}
+
+function comparePlans(plan, snapshots, current, gaps) {
+  const reasons = new Map();
+  const changes = new Map();
+  const impacts = new Map();
+  // snapshots 只含已读取的运行，顺序来自 runs。预登记的空位不算实际执行。
+  const positions = new Map([...snapshots.keys()].map((file, index) => [file, index]));
+  const cutoff = new Map();
+  for (const entry of plan.adjustments ?? []) {
+    if (!cleanLine(entry?.reason) || typeof entry.from !== "string" || !/^[a-f0-9]{64}$/u.test(entry.from) || reasons.has(entry.from)) {
+      gaps.push("计划调整缺少有效原摘要、理由或重复");
+      continue;
+    }
+    reasons.set(entry.from, entry.reason);
+  }
+  for (const [file, snapshot] of snapshots) {
+    const old = snapshot?.plan;
+    if (old?.version !== 1 || !Array.isArray(old.runs) || !Array.isArray(old.finalRequired)
+        || old.digest !== planDigest(old) || !old.runs.some(row => row?.[0] === file)) {
+      impacts.set(file, plan.required);
+      continue;
+    }
+    if (old.digest === current.digest) continue;
+    const affected = planImpact(old, current, plan.required);
+    for (const id of affected) cutoff.set(id, positions.get(file));
+    if (!affected.length || changes.has(old.digest)) continue;
+    const reason = reasons.get(old.digest);
+    changes.set(old.digest, { from: old.digest, reason: reason ?? null, affected });
+    if (!reason) gaps.push("缺少计划调整理由 " + old.digest);
+  }
+  // 多期计划并存时，较短的共同前缀看不到后来的重排，也不能充当调整后的复验。
+  for (const [file, position] of positions) {
+    if (!impacts.has(file)) impacts.set(file, plan.required.filter(id => position <= (cutoff.get(id) ?? -1)));
+  }
+  return { impacts, planChanges: [...changes.values()] };
+}
+
 function collectSnapshot(plan) {
   const outside = plan.outside === undefined ? [] : plan.outside;
   if (!Array.isArray(outside) || !outside.every(path => cleanLine(path) && valid(path)
@@ -472,7 +536,7 @@ function collectSnapshot(plan) {
         || !paths.every(path => worktree.has(path))) throw new Error("依赖项必须是验证范围内的现有文件");
   }
   const snapshot = { schema: 1, base: plan.base, scope: plan.scope, outside, dependencies,
-    files: [...worktree.values()] };
+    plan: planSnapshot(plan), files: [...worktree.values()] };
   // 空文件仅登记添加意图时，索引对象与内容摘要相同，但提交树中没有文件。
   const differences = new Set(changedPaths(index, worktree));
   for (const path of fields("diff", "--no-ext-diff", "--no-textconv", "--no-renames",
@@ -512,8 +576,9 @@ function bindingReport(plan, items, snapshots, final, target) {
     current = collectSnapshot(plan);
   } catch {
     return { target, valid: false, gaps: ["无法安全核对范围、依赖或文件类型，需完整补验"],
-      rerun: plan.required, changed: null, indexDiff: null };
+      rerun: plan.required, planChanges: [], changed: null, indexDiff: null };
   }
+  const { impacts, planChanges } = comparePlans(plan, snapshots, current.snapshot.plan, gaps);
   const comparisons = new Map();
   for (const item of items) {
     // 同一最终记录集中的部分复跑只更新该次实际验证的标识。
@@ -525,25 +590,30 @@ function bindingReport(plan, items, snapshots, final, target) {
     const file = row?.file;
     if (!comparisons.has(file)) comparisons.set(file, compareBinding(snapshots.get(file), current));
     const result = comparisons.get(file);
+    const planChanged = impacts.get(file)?.includes(item.id);
     const paths = current.snapshot.dependencies[item.id];
     const affected = (result.changed || []).filter(path => result.structural || !paths || paths.includes(path));
-    if (result.reason || affected.length || !row?.verified || row.status !== "passed") {
+    if (planChanged || result.reason || affected.length || !row?.verified || row.status !== "passed") {
       rerun.push(item.id);
-      gaps.push(item.id + " " + (result.reason || (affected.length ? "文件变化" : "未有效通过")));
+      const reason = planChanged ? "计划变化或缺少有效计划摘要" : result.reason;
+      gaps.push(item.id + " " + (reason || (affected.length ? "文件变化" : "未有效通过")));
       for (const path of affected) changed.add(path);
     }
   }
   if (target === "index" && current.indexDiff.length) gaps.push("暂存区与工作区不一致，请核对后重新验证");
-  return { target, valid: !gaps.length, gaps, rerun, changed: [...changed].sort(), indexDiff: current.indexDiff };
+  return { target, valid: !gaps.length, gaps, rerun, planChanges, changed: [...changed].sort(), indexDiff: current.indexDiff };
+}
+
+function diffPaths(rows) {
+  return rows.flatMap(row => row.from ? [row.from, row.path] : [row.path]);
 }
 
 function pendingPaths(head, plan, gaps) {
   const scope = plan.scope;
   const untracked = fields("ls-files", "--others", "--exclude-standard", "-z");
-  const names = rows => rows.flatMap(row => row.from ? [row.from, row.path] : [row.path]);
-  const pending = new Set([...names(diff(head)), ...untracked]);
+  const pending = new Set([...diffPaths(diff(head)), ...untracked]);
   if (![...pending].some(path => covers(scope, path))) gaps.push("范围内没有待提交实改，不补空提交");
-  const touched = new Set([...names(diff(plan.base)), ...pending, ...names(diff("--cached", head))]);
+  const touched = new Set([...diffPaths(diff(plan.base)), ...pending, ...diffPaths(diff("--cached", head))]);
   const outside = [...touched].filter(path => !covers(scope, path)).sort();
   if (!Array.isArray(plan.outside) || !plan.outside.every(path => cleanLine(path) && valid(path)
       && !covers(scope, path))) gaps.push("计划需要逐文件列出范围外路径");
@@ -700,9 +770,133 @@ function draft(head, scope, root, flags) {
   return { ...blocked, ready: !gaps.length, message };
 }
 
-function main([mode, ...args]) {
+function queueOptions(args) {
+  const list = { type: "string", multiple: true, default: [] };
+  const flag = { type: "boolean", default: false };
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: {
+    after: list, low: list, tests: list, production: list, "include-tests": flag, frontend: flag,
+  } });
+  const paths = [...positionals, ...values.after, ...values.low, ...values.tests, ...values.production];
+  if (!paths.every(path => cleanLine(path) && (path === "." || valid(path)) && !path.includes("\\"))) {
+    throw new Error("队列需要仓库相对路径");
+  }
+  if (positionals.some((dir, i) => positionals.some((other, j) => i !== j && covers(dir, other)))) {
+    throw new Error("队列模块不能重叠");
+  }
+  return { ...values, modules: positionals.sort() };
+}
+
+function testFile(file, options) {
+  if (options.production.some(dir => covers(dir, file))) return false;
+  return options.tests.some(dir => covers(dir, file))
+    || /(^|\/)(tests?|__tests__|specs?)(\/|$)/iu.test(file)
+    || /(^|\/)(test_[^/]*|conftest|[^/]+_test)\.pyi?$|\.(?:test|spec)\.[cm]?[jt]sx?$/iu.test(file);
+}
+
+function queueCandidates(records, options) {
+  const modules = new Map();
+  const tests = [];
+  const completed = [];
+  const deferred = [];
+  const excluded = [];
+  const uncertain = [];
+  for (const row of records.paths) {
+    const file = row.path;
+    if (!/\.(?:pyi?|[cm]?[jt]s|[jt]sx|html|vue|svelte)$/iu.test(file)) continue;
+    if ([".rulemason", ".agents/skills/rulemason", ".claude/skills/rulemason"].some(dir => covers(dir, file))) continue;
+    if (!valid(file) || !cleanLine(file) || file.includes("\\")) throw new Error("队列路径无效");
+    const testOnly = !options["include-tests"] && testFile(file, options);
+    const finished = options.after.some(dir => covers(dir, file));
+    if (testOnly) tests.push(file);
+    if (finished) excluded.push(file);
+    if (row.status === "已完成") {
+      completed.push(file);
+      continue;
+    }
+    if (row.status === "已收尾，有暂缓") {
+      const reasons = [...new Set(row.records.flatMap(record => record.reasons))];
+      deferred.push({ path: file, reasons, records: row.records });
+      continue;
+    }
+    if (row.status !== "未完成") uncertain.push(row);
+    if (testOnly || finished) continue;
+    const name = options.modules.find(dir => covers(dir, file)) ?? file.split("/")[0];
+    if (!modules.has(name)) modules.set(name, []);
+    modules.get(name).push(file);
+  }
+  return { modules, tests, completed, deferred, excluded, uncertain };
+}
+
+async function queueRow(path, files, dirty, measure) {
+  const pending = dirty.filter(file => covers(path, file));
+  const gaps = [];
+  const softGaps = [];
+  let hard = 0;
+  let lines = 0;
+  let soft = 0;
+  for (const file of files) {
+    let result;
+    try {
+      result = await measure(file);
+    } catch {
+      result = { reason: "链接或文件不可读", lines: null };
+    }
+    if (result.reason) gaps.push({ file, reason: result.reason });
+    else hard += result.over;
+    if (result.soft == null) softGaps.push({ file, reason: result.softReason ?? result.reason });
+    lines = lines === null || result.lines === null ? null : lines + result.lines;
+    soft = soft === null || result.soft == null ? null : soft + result.soft;
+  }
+  const over = gaps.length && !hard ? null : hard;
+  return { path, files, pending, over, lowerBound: gaps.length > 0 && hard > 0, soft, lines, gaps, softGaps };
+}
+
+function rankQueue(rows) {
+  // 软指标同组不可比时整组略过。其余条件相同时，缺行数的排在有行数的后面。
+  const useSoft = rows.every(row => row.soft !== null);
+  const tier = row => row.over === null ? 1 : row.over > 0 ? 2 : 0;
+  return rows.sort((a, b) => tier(b) - tier(a) || b.over - a.over
+    || (useSoft && b.soft - a.soft) || (b.lines ?? -1) - (a.lines ?? -1)
+    || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+}
+
+function nextModule(first) {
+  if (!first) return { code: "none" };
+  const { path, pending } = first;
+  if (pending.length) return { code: "commit", path, paths: pending };
+  return { code: "cleanup", path, command: "/rulemason cleanup " + path };
+}
+
+async function queue(head, args) {
+  // 1. 每次从 Git 重算范围和两层未提交差异。
+  const options = queueOptions(args);
+  const scope = options.modules.length ? options.modules : ["."];
+  const tracked = diffPaths([...diff(), ...diff("--cached", head)]);
+  const dirty = [...new Set([...tracked, ...fields("ls-files", "--others", "--exclude-standard", "-z")])].sort();
+  // 暂存删除与改名前的路径已不在索引清单中。
+  const records = history(head, scope, tracked.filter(file => scope.some(dir => covers(dir, file))));
+  const { modules, ...excluded } = queueCandidates(records, options);
+
+  // 2. 仅测候选。已抽样为低也不能跳过未测、超标或带未提交文件的模块。
+  const { queueMeter } = await import("./complexity-report.mjs");
+  const measure = queueMeter(options.frontend);
+  const clean = [];
+  const pending = [];
+  const skipped = [];
+  for (const [path, files] of modules) {
+    const row = await queueRow(path, files, dirty, measure);
+    if (row.pending.length) pending.push(row);
+    else if (!options.after.length && row.over === 0 && options.low.includes(path)) skipped.push(row);
+    else clean.push(row);
+  }
+  const ranked = [...rankQueue(clean), ...rankQueue(pending)];
+  return { head, scope, queue: ranked, ...excluded, skipped, gaps: records.gaps, next: nextModule(ranked[0]) };
+}
+
+async function main([mode, ...args]) {
   if (git("rev-parse", "--show-prefix") !== "\n") throw new Error("请在仓库根运行");
   const head = git("rev-parse", "--verify", "HEAD").trim();
+  if (mode === "queue") return queue(head, args);
   if (mode === "evidence" && args.length === 1) return evidence(head, evidenceRoot(args[0]));
   if (mode === "snapshot" && args.length === 1) {
     const plan = loadPlan(evidenceRoot(args[0]));
@@ -720,11 +914,11 @@ function main([mode, ...args]) {
   if (!args.length || !args.every(path => path === "." || valid(path))) throw new Error("需要仓库相对路径");
   if (mode === "history" && marker < 0) return history(head, args);
   if (mode === "stats" && ref) return statistics(head, ref, args, metrics);
-  throw new Error("用法：snapshot <证据目录>、draft <范围> <证据目录> [--index] [--commitlint]、evidence <证据目录>、history <路径...> 或 stats <基线提交> <路径...> [--complexity <已有报告参数>]");
+  throw new Error("用法：queue [模块…]、snapshot <证据目录>、draft <范围> <证据目录> [--index] [--commitlint]、evidence <证据目录>、history <路径...> 或 stats <基线提交> <路径...> [--complexity <已有报告参数>]");
 }
 
 try {
-  const result = main(process.argv.slice(2));
+  const result = await main(process.argv.slice(2));
   if (result.ready === false) process.exitCode = 1;
   process.stdout.write(JSON.stringify(result, null, 2) + "\n");
 } catch (error) {

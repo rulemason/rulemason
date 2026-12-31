@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "change": "preflight-archive-verification-evidence",
+  "scope": "preflight-archive-verification-evidence 本地工作区",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "uv run pytest 共 1146 项通过，零跳过"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "独立审查后补全失败与漏测并存用例，复审通过。"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check . 通过"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate preflight-archive-verification-evidence --strict 通过"
+    }
+  ],
+  "before": {
+    "count": 24,
+    "failures": [
+      { "id": "test_archive_preset[omit]", "reason": "缺少归档预设", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_archive_preset[optional]", "reason": "缺少归档预设", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_archive_preset[foreign]", "reason": "缺少归档预设", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_archive_preset[absent]", "reason": "缺少归档预设", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_archive_preset[rerun]", "reason": "缺少归档预设", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_archive_preset[skip]", "reason": "缺少归档预设", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_archive_preset[wrong_scope]", "reason": "缺少归档预设", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_batch", "reason": "缺少批量预检入口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_batch_blocks[tasks]", "reason": "缺少批量预检入口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_batch_blocks[markdown]", "reason": "缺少批量预检入口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_batch_blocks[no_review]", "reason": "缺少批量预检入口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_batch_blocks[foreign]", "reason": "缺少批量预检入口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_batch_blocks[fail]", "reason": "缺少批量预检入口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_batch_blocks[empty]", "reason": "缺少批量预检入口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_batch_blocks[blank]", "reason": "缺少批量预检入口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_link_rejected[verification.json]", "reason": "缺少批量预检入口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_link_rejected[verification.md]", "reason": "缺少批量预检入口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_link_rejected[tasks.md]", "reason": "缺少批量预检入口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_link_rejected[.openspec.yaml]", "reason": "缺少批量预检入口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_bad_name[..]", "reason": "缺少批量预检入口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_bad_name[../one]", "reason": "缺少批量预检入口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_bad_name[archive]", "reason": "缺少批量预检入口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_bad_name[/tmp]", "reason": "缺少批量预检入口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_bad_name[a\\\\b]", "reason": "缺少批量预检入口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" }
+    ]
+  }
+}

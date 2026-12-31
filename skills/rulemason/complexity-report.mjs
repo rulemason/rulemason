@@ -1,8 +1,9 @@
 // 从两侧完整的 Ruff 或 ESLint 输出生成可复算的逐函数复杂度报告。
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { lstatSync, readFileSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 function relativeFile(root, filename) {
   // 存下的 JSON 可以拿到另一种操作系统复算，按取数时的根路径解释。
@@ -153,7 +154,7 @@ function report(args) {
 }
 
 // 增量审查只读基线对象和工作区文件。参数直接传给工具，不交给 shell。
-function command(program, args, input) {
+function command(program, args, input, strict = false) {
   const result = spawnSync(program, args, {
     input, encoding: "utf8", maxBuffer: 32 * 1024 * 1024,
   });
@@ -162,6 +163,7 @@ function command(program, args, input) {
   if (result.status !== 0 && !(program === "ruff" && input !== undefined && result.status === 1)) {
     throw new Error(program + "：" + (result.stderr.trim() || "未正常结束"));
   }
+  if (strict && result.stderr.trim()) throw new Error(result.stderr.trim());
   return result.stdout;
 }
 
@@ -211,10 +213,22 @@ function parameterRole(code, owner, line, column) {
   return "普通函数，核对调用方";
 }
 
+function ruffDiagnostics(file, source, options, strict = true) {
+  const rows = JSON.parse(command("ruff", ["check", "--no-cache", ...options, "--output-format", "json",
+    "--stdin-filename", path.resolve(file), "-"], source, strict));
+  if (!Array.isArray(rows) || (strict && rows.some(row => relativeFile(process.cwd(), row.filename) !== file))) {
+    throw new Error("Ruff 文件不匹配");
+  }
+  return rows;
+}
+
+function complexityDiagnostics(file, source, select, strict = true) {
+  return ruffDiagnostics(file, source, ["--isolated", "--ignore-noqa", "--select", select,
+    "--config", "lint.mccabe.max-complexity=0"], strict);
+}
+
 function pythonMetrics(file, source) {
-  const rows = JSON.parse(command("ruff", ["check", "--isolated", "--no-cache", "--ignore-noqa",
-    "--select", "C901,ARG", "--config", "lint.mccabe.max-complexity=0", "--output-format", "json",
-    "--stdin-filename", path.resolve(file), "-"], source));
+  const rows = complexityDiagnostics(file, source, "C901,ARG", false);
   const functions = ruffRecords(process.cwd(), rows.filter(row => !row.code?.startsWith("ARG")));
   const hints = [];
   const lines = source.split("\n");
@@ -352,6 +366,47 @@ function deltaRows(group, limit, suspect) {
   return [row(old.score > limit ? "继续恶化" : "新超标", old, now)];
 }
 
+function measurePython(file, source) {
+  let over;
+  try {
+    const rows = complexityDiagnostics(file, source, "C901");
+    over = ruffRecords(process.cwd(), rows).filter(fn => fn.score > 10).length;
+  } catch (error) {
+    return { reason: error.code === "ENOENT" ? "缺少 Ruff" : "Ruff 失败或无法解析" };
+  }
+  // 软指标保留项目豁免。即使项目配置无效，也保留已核实的硬指标。
+  try {
+    const rows = ruffDiagnostics(file, source, ["--no-fix", "--no-fix-only", "--select", "ARG,ERA,BLE,S110,T201"]);
+    const valid = rows.every(row => /^(ARG\d+|ERA\d+|BLE\d+|S110|T201)$/u.test(row.code));
+    if (!valid) return { over, softReason: "Ruff 软指标输出无法解析" };
+    return { over, soft: rows.length };
+  } catch {
+    return { over, softReason: "Ruff 软指标检查失败，请核对项目配置" };
+  }
+}
+
+// 队列只取当前内容，不把增量审查的变化数当作存量。
+export function queueMeter(frontend) {
+  let probe;
+  return async file => {
+    const source = workingSource(file);
+    if (source === null) return { lines: null, reason: "工作区已删除" };
+    const lines = source ? source.split(/\r\n?|\n/u).length - Number(/[\r\n]$/u.test(source)) : 0;
+    if (source.includes("\u0000") || source.includes("\ufffd")) return { lines, reason: "无法确认文本编码" };
+    if (/\.pyi?$/iu.test(file)) return { lines, ...measurePython(file, source) };
+    if (!frontend) return { lines, reason: "未启用可信前端探针" };
+    if (!/\.(?:[cm]?[jt]s|[jt]sx)$/u.test(file)) return { lines, reason: "前端文件需单独核对" };
+    try {
+      probe ??= frontendMetrics();
+      const { functions } = (await probe).measure(file, source);
+      return { lines, over: functions.filter(fn => fn.score > 15).length, softReason: "前端不适用 Ruff 软指标" };
+    } catch (error) {
+      if (error.code === "MODULE_NOT_FOUND" && error.message.includes("'eslint'")) return { lines, reason: "缺少 ESLint" };
+      return { lines, reason: "ESLint 或解析器不可用，或语法错误" };
+    }
+  };
+}
+
 async function changes([tool, value, ref, ...exempt]) {
   const limit = Number(value);
   if (!["ruff", "eslint"].includes(tool) || !Number.isSafeInteger(limit) || limit < 1 || !ref) {
@@ -401,10 +456,12 @@ async function changes([tool, value, ref, ...exempt]) {
   }
 }
 
-try {
-  const args = process.argv.slice(2);
-  process.stdout.write(args[0] === "--changes" ? await changes(args.slice(1)) : report(args));
-} catch (error) {
-  process.stderr.write(error.message + "\n");
-  process.exitCode = 1;
+if (realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    const args = process.argv.slice(2);
+    process.stdout.write(args[0] === "--changes" ? await changes(args.slice(1)) : report(args));
+  } catch (error) {
+    process.stderr.write(error.message + "\n");
+    process.exitCode = 1;
+  }
 }

@@ -22,6 +22,7 @@ from rulemason import (
 from rulemason.judge import judge
 from rulemason.shared import find_root
 
+_EVIDENCE_PRESETS = ("verification-evidence", "archive-evidence")
 _RESULT_CHECK_EPILOG = """\
 首个接入场景：产品解读结构化输出（调用方交已发生记录）。
 离线可用 fixture 验收；fixture 不等于真实模型会话。
@@ -67,8 +68,9 @@ def main(argv: list[str] | None = None) -> None:
     p_update.add_argument("--json", action="store_true", help="配合 --dry-run 输出 JSON")
     p_check = sub.add_parser("check", help="只读检查，副本被改或入口缺失时以非 0 退出")
     p_check.add_argument("--json", action="store_true", help="输出 JSON（给 AI 与脚本读），退出码不变")
-    archive = sub.add_parser("archive-check", help="仅对照主规格严格校验，不归档、不巡检")
+    archive = sub.add_parser("archive-check", help="只读预检归档证据或对照主规格校验，不归档、不巡检")
     mode = archive.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--preflight", nargs="+", metavar="CHANGE", help="移动前整批检查变更任务与验证证据")
     mode.add_argument("--save", type=Path, help="保存基线到项目外的新文件")
     mode.add_argument("--compare", type=Path, help="与同项目的可信基线比较，严格失败仍停止")
     p_remove = sub.add_parser("remove", help="从项目卸载 rulemason：删副本、清单与标记块，lint 继承改到项目 lint/；先列计划再确认")
@@ -98,12 +100,12 @@ def main(argv: list[str] | None = None) -> None:
             "product-artifact.strict",
             "verification-walkthrough.hint",
             "verification-walkthrough.strict",
-            "verification-evidence",
+            *_EVIDENCE_PRESETS,
         ),
         help=(
             "预设：hint|strict|prose-hygiene.* 为文案卫生；"
             "product-artifact.* 为产物结构小节提示；"
-            "verification-walkthrough.* 为验证走查小节提示；verification-evidence 核对结构化证据；与 --requirements 二选一"
+            "verification-walkthrough.* 为验证走查小节提示；verification-evidence 核对结构化证据，archive-evidence 另查归属和必需项；与 --requirements 二选一"
         ),
     )
     p_result.add_argument("--json", action="store_true", help="只输出机器可读 JSON（schema 自有，不改 check --json）")
@@ -163,6 +165,11 @@ def _dispatch(args: argparse.Namespace) -> int:
 
 
 def _run_archive_check(root: Path, args: argparse.Namespace) -> int:
+    if args.preflight:
+        report, code = check.archive_preflight(root, args.preflight)
+        print(report)
+        return code
+
     from rulemason import archive_check
     try:
         report, code = archive_check.run(root, args.save, args.compare)
@@ -175,10 +182,10 @@ def _run_archive_check(root: Path, args: argparse.Namespace) -> int:
 
 def _load_result_check_report(args: argparse.Namespace) -> result_check.CheckReport:
     try:
-        if args.preset == "verification-evidence":
+        if args.preset in _EVIDENCE_PRESETS:
             if not args.record:
-                raise ValueError("verification-evidence 需要 --record")
-            return verification_evidence.load_evidence(Path(args.record))
+                raise ValueError(f"{args.preset} 需要 --record")
+            return verification_evidence.load_evidence(Path(args.record), archive=args.preset == "archive-evidence")
         record = (
             result_check.load_text_record(Path(args.file))
             if args.file
@@ -211,11 +218,11 @@ def _run_result_check(args: argparse.Namespace) -> int:
     if bool(args.requirements) == bool(args.preset):
         raise ValueError("result-check 须指定 --requirements 或 --preset 之一（不能同时、不能都缺）")
     report = _load_result_check_report(args)
-    if args.preset == "verification-evidence" and report.input_errors:
+    if args.preset in _EVIDENCE_PRESETS and report.input_errors:
         report = verification_evidence.VerificationReport(**vars(report))
     if args.json:
         print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
-    elif args.preset == "verification-evidence":
+    elif args.preset in _EVIDENCE_PRESETS:
         print(verification_evidence.render_markdown(report))
     else:
         print(result_check.render_human(report))

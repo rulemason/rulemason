@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "change": "compute-cleanup-diagnostic-queue",
+  "scope": "compute-cleanup-diagnostic-queue 本地工作区",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "uv run pytest 共 1181 项通过，零跳过"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "首轮三项复现并修复，独立复核六项通过"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check . 通过"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate compute-cleanup-diagnostic-queue --strict 通过"
+    }
+  ],
+  "before": {
+    "count": 13,
+    "failures": [
+      { "id": "test_real_priority_and_recompute", "reason": "原脚本没有 queue 入口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_soft_then_lines_then_path", "reason": "原脚本没有 queue 入口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_threshold_partial_and_sample", "reason": "原脚本没有 queue 入口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_paths_and_dirty", "reason": "原脚本没有 queue 入口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_history_and_later_additions", "reason": "原脚本没有 queue 入口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_links_and_deletion", "reason": "原脚本没有 queue 入口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_frontend_probe", "reason": "原脚本没有 queue 入口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "staged_deletion", "reason": "初版漏掉索引已移除的路径", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_rename_and_finish", "reason": "改名前路径遗漏且收尾仍依赖抽样", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_copies_and_soft_exemptions", "reason": "生成副本参与推荐，软指标未尊重项目豁免", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_missing_lines_preserve_known_order", "reason": "一项行数未知时忽略全组行数", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_deferred_test_keeps_commit", "reason": "测试分类遮蔽暂缓证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_soft_config_keeps_hard_result", "reason": "软指标缺测未给原因", "rerun": "passed", "evidence": "专项与全量 pytest 通过" }
+    ]
+  }
+}

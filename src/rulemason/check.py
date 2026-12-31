@@ -344,6 +344,10 @@ def _structured_gates(path: Path) -> list[str] | None:
     return problems
 
 
+def _missing_mentions(text: str) -> list[str]:
+    return [name for name, pattern in GATE_RECORDS if not pattern.search(text)]
+
+
 def _gate_problems(change: Path, notes: dict[str, str] | None) -> list[str]:
     if change.is_symlink() or change.parent.is_symlink():
         return ["归档目录为链接，未读取"]
@@ -359,7 +363,7 @@ def _gate_problems(change: Path, notes: dict[str, str] | None) -> list[str]:
     if record is None:
         if notes is not None:
             notes[GATE_LABEL] = LEGACY_NOTE
-        missing = [name for name, pattern in GATE_RECORDS if not pattern.search(text)]
+        missing = _missing_mentions(text)
         if missing:
             problems.append(f"verification.md 没有写到{'、'.join(missing)}")
     return problems
@@ -378,6 +382,57 @@ def tasks_finished(text: str) -> bool:
     """至少有一个勾选框，且每个框内去掉空白后是 x 或 X。没有框时不算完成。"""
     boxes = TASK_BOX.findall(text)
     return bool(boxes) and all(box.strip().lower() == "x" for box in boxes)
+
+
+def _preflight_change(root: Path, name: str) -> tuple[int, str]:
+    """返回单项退出码、可公开的摘要。无效路径或输入交给批量入口报告。"""
+    if (not name.isprintable() or name.strip() != name or name.lower() in ("", ".", "..", "archive")
+            or any(ch in name for ch in ("/", "\\", ":"))):
+        raise ValueError("变更名无效")
+    spec = root / "openspec"
+    change = spec / "changes" / name
+    if any(part.is_symlink() for part in (spec, change.parent, change)) or change.resolve() != change:
+        raise ValueError("变更路径无效")
+    if not _regular_record(change / ".openspec.yaml"):
+        raise ValueError("不是活动变更")
+
+    # 1. 先核对任务和书面汇报，结构化证据不能替代它们。
+    tasks = change / "tasks.md"
+    report = change / "verification.md"
+    gaps = []
+    if not _regular_record(tasks) or not tasks_finished(tasks.read_text(encoding="utf-8")):
+        gaps.append("任务缺失或未完成")
+    text = report.read_text(encoding="utf-8") if _regular_record(report) else ""
+    if not text.strip():
+        gaps.append("缺少有效 verification.md")
+
+    # 2. 只有确实没有 JSON 时才检查旧汇报中的文字。
+    path = change / "verification.json"
+    if not _regular_record(path):
+        missing = _missing_mentions(text)
+        if missing:
+            gaps.append("未写到" + "、".join(missing))
+        return int(bool(gaps)), "；".join([*gaps, LEGACY_NOTE])
+    result = verification_evidence.load_evidence(path, archive=True)
+    if not result.overall_pass:
+        gaps.append(f"verification.json {result.outcome}")
+        gaps.extend(item.id + " 未满足归档要求" for item in result.items
+                    if item.id in ("tests", "review", "change") and item.status != STATUS_PASS)
+    return int(bool(gaps)), "；".join(dict.fromkeys(gaps)) or "通过"
+
+
+def archive_preflight(root: Path, names: list[str]) -> tuple[str, int]:
+    """返回整批预检摘要和最严重退出码，0 通过、1 有缺口、2 输入无效。"""
+    lines = []
+    code = 0
+    for name in names:
+        try:
+            status, message = _preflight_change(root, name)
+        except (ValueError, OSError, RuntimeError):
+            status, message = 2, "invalid，请核对变更目录、文件和记录格式"
+        lines.append(f"{name if name.isprintable() else ascii(name)}：{message}")
+        code = max(code, status)
+    return "\n".join(lines), code
 
 
 def unarchived_finished(root: Path) -> list[str]:
