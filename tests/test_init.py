@@ -1555,3 +1555,19 @@ def test_init_ignores_old_deleted_manifest_in_git(project, monkeypatch):
     monkeypatch.delenv("GIT_COMMITTER_DATE")
     assert init.run(project, "claude", True) == 0
     assert shared.read_manifest(project)["joined"] == datetime.date.today().isoformat()   # 重新接入记当天，不取旧日期
+
+
+def test_update_adds_cleanup_report_to_both_skill_copies(project, monkeypatch):
+    with monkeypatch.context() as old:
+        old.setattr(shared, "SKILL_FILES", ("SKILL.md", "cleanup.md", "complexity-probe.mjs", "complexity-report.mjs"))
+        assert _init(project, "claude,codex") == 0
+
+    assert json.loads(check.run(project, as_json=True)[0])["next"]["code"] == "update"
+    assert update.run(project, yes=True) == 0
+    manifest = shared.read_manifest(project)
+    for folder in (".claude", ".agents"):
+        rel = f"{folder}/skills/rulemason/cleanup-report.mjs"
+        assert manifest["files"][rel] == shared.sha256_file(project / rel)
+    assert update.run(project, yes=True) == 0
+    assert shared.read_manifest(project) == manifest
+    assert json.loads(check.run(project, as_json=True)[0])["next"]["code"] != "update"

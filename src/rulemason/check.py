@@ -10,7 +10,7 @@ from pathlib import Path
 from string import Template
 from typing import NamedTuple
 
-from rulemason import __version__
+from rulemason import __version__, ci_steps
 from rulemason import judge as engine
 from rulemason.judge.judge import api_key
 from rulemason.shared import (
@@ -1182,49 +1182,17 @@ def lint_placeholders(root: Path, files: list[str]) -> list[str]:
     return found
 
 
-def confirmed_commands(root: Path) -> dict[str, list[str]] | None:
+def confirmed_commands(text: str) -> dict[str, list[str]] | None:
     """AGENTS.md 已确认命令表中三道确定性检查的反引号命令；没有命令表或仍带待确认标记时返回 None。"""
-    if not (root / "AGENTS.md").is_file():
-        return None
-    text = _read(root, "AGENTS.md")
     if UNCONFIRMED_TABLE in text:
         return None
     rows: dict[str, list[str]] = {}
     for m in re.finditer(r"^\|\s*([^|\n]+?)\s*\|\s*([^|\n]+?)\s*\|", text, re.M):
         name, cell = m.group(1).strip(), m.group(2).strip()
         if name in CI_GATE_ROWS:
-            rows[name] = [] if "跳过" in cell else [c for c in map(str.strip, re.findall(r"`([^`]+)`", cell)) if c]
+            commands = [] if "跳过" in cell else re.findall(r"`([^`]+)`", cell)
+            rows[name] = [c.strip() for c in commands if c.strip() and not re.fullmatch(r"\S+/", c.strip())]
     return rows or None
-
-
-def _workflow_has_cmd(workflows: str, cmd: str) -> bool:
-    if cmd in workflows:
-        return True
-    # 走到这里说明整段没出现：`cd dir && cmd` 与 working-directory 下只写 cmd 都算命中
-    steps = [s for s in map(str.strip, cmd.split("&&")) if s and not s.startswith("cd ")]
-    return bool(steps) and all(s in workflows for s in steps)
-
-
-def _test_covered(workflows: str, cmd: str, total: int) -> bool:
-    if _workflow_has_cmd(workflows, cmd):
-        return True
-    # 走到这里说明原文未直接命中：只有一条测试命令时，出现 pytest 即算覆盖（含 make test 这类包装）；多条并列时，pytest 只覆盖命令本身含 pytest 的那几条
-    return "pytest" in workflows and (total == 1 or "pytest" in cmd)
-
-
-def _missing_table_gates(workflows: str, table: dict[str, list[str]]) -> list[str]:
-    missing = []
-    ruff_cmds = table.get("ruff", [])
-    if ruff_cmds and "ruff" not in workflows and not all(_workflow_has_cmd(workflows, c) for c in ruff_cmds):
-        missing.append(f"缺少 ruff（命令表：{'；'.join(ruff_cmds)}）")
-    front_missing = [c for c in table.get("前端 lint", []) if not _workflow_has_cmd(workflows, c)]
-    if front_missing:
-        missing.append(f"缺少前端 lint（命令表：{'；'.join(front_missing)}）")
-    test_cmds = table.get("测试", [])
-    test_missing = [c for c in test_cmds if not _test_covered(workflows, c, len(test_cmds))]
-    if test_missing:
-        missing.append(f"缺少测试（命令表：{'；'.join(test_missing)}）")
-    return missing
 
 
 def ci_missing_gates(root: Path, files: list[str]) -> tuple[list[str], str | None]:
@@ -1237,15 +1205,15 @@ def ci_missing_gates(root: Path, files: list[str]) -> tuple[list[str], str | Non
         if OTHER_CI_FILES & set(files):
             return [], "检测到其他 CI 配置，仅自动巡检 GitHub Actions"
         return ["未配置 GitHub Actions 工作流（.github/workflows/）"], None
-    workflows = "\n".join(_uncommented(_read(root, f)) for f in workflow_files)
-    table = confirmed_commands(root)
-    if table is None:
-        missing = ["缺少 ruff"] if has_python(files) and "ruff" not in workflows else []
-    else:
-        missing = _missing_table_gates(workflows, table)
-    if not is_source_repo(root) and f"{NAME} check" not in workflows:
-        missing.append(f"缺少 {NAME} check")
-    return missing, None
+    text = _read(root, "AGENTS.md") if (root / "AGENTS.md").is_file() else ""
+    table = confirmed_commands(text)
+    fallback = table is None
+    if fallback:
+        table = {"ruff": ["ruff check"]} if has_python(files) else {}
+    if not is_source_repo(root):
+        table[f"{NAME} check"] = [f"{NAME} check"]
+    heading = None if fallback else re.search(r"命令表[（(]在\s*`([^\n`]+)`\s*下执行", text)
+    return ci_steps.missing_gates(root, workflow_files, table, fallback, heading[1] if heading else "."), None
 
 
 def ci_version_mismatch(root: Path, files: list[str], sel: Selection) -> list[str]:
