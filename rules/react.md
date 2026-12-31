@@ -11,14 +11,14 @@
 3. 提前返回和条件渲染的原因看不出时，写一句「走到这里说明…」。
 4. 用类型代替 docstring；只有 `null` 或其他特殊值有含义时才写 JSDoc。
 5. 行尾注释写为什么（如 `pb-4 抵消缩略图容器的 py-4`），不写做什么（如 `展开调用方传入的配置`）。
-6. 不留 `console.*`，不留注释掉的 JSX 或代码。
+6. 不留 `console.*`、注释掉的 JSX 或代码。
 7. 同一段 JSX 出现第二次就抽成组件；同一份数据被两处读取（如页面与它的元数据）就抽成一个共用的加载函数。
 8. `.catch(() => 兜底)` 只放在页面与路由处理里；工具函数和组件让错误往上抛。有路由的项目，详情页把「找不到」转成 404，其他错误交给错误页。
 9. 不加当前没有调用方的 props、变体或配置；只有一处使用、只转发 props 的包装组件直接内联。
 
 React 额外的几条：
 
-- 一行一条语句，事件处理也一样：不写 `() => { a(); b(); c(); }`。
+- 一行一条语句，包括事件处理。
 - JSX 里不嵌套三元；两种以上的渲染状态抽成带提前返回的小组件。
 - 读者要停下来想的 JSX 表达式（如 `[a, b].filter(Boolean).join(" · ")`）移到 `return` 之上，写成具名常量。
 - 用 React Server Components 的项目默认写服务端组件，`"use client"` 只加在持有状态或副作用的叶子组件上。
@@ -35,4 +35,4 @@ React 额外的几条：
 - 抽取后 `react-hooks/exhaustive-deps` 要求改依赖数组，说明这处抽取不等价：放弃抽取，不改依赖数组。
 - 同一位置的两个 JSX 分支不抽成两个不同组件，否则切换时整块重挂载，丢失滚动、焦点与动画；外层留在父组件只抽内部，或抽成一个组件内部分支。
 
-机械部分由 ESLint 以 error 级别检查：项目配置引入共享基础规则（`no-console`、`no-nested-ternary`、`no-empty`、`complexity` 上限 15；项目代码超出时按 eslint-base 的说明按文件写遗留上限，不提高全局上限），并开启 `react-hooks/exhaustive-deps`。豁免写在 ESLint 配置里并注明原因，不在代码里逐行写 `eslint-disable`。
+机械部分由 ESLint 按 error 检查。引入共享基础规则（`no-console`、`no-nested-ternary`、`no-empty`、`complexity` 上限 15），另开 `react-hooks/exhaustive-deps`。按 eslint-base 的说明为遗留文件单设上限，不提高全局值。豁免在配置中注明原因，不逐行写 `eslint-disable`。
