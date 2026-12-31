@@ -292,6 +292,7 @@ def test_cleanup_diagnostic_priority():
     assert "合并去重" in probe and "保留其他目录" in probe
     assert probe.index("旧路径") < probe.index("按目录分组")
     assert "下一候选目录" in probe and "上级目录的依赖" in probe
+    assert "收尾" in probe and "git ls-files" in probe and "禁止换目录" in probe
     finish = body[body.index("6. **收尾**"):]
     assert "按「只诊断」的范围与排序重算" in finish and "不再抽样" in finish
 
