@@ -732,10 +732,22 @@ def test_gates_cover_direct_edits_with_four_paths():
 
 def test_gates_archive_merges_without_asking_and_hints_key_once():
     archive = _section((ROOT / "rules/workflow-gates.md").read_text(encoding="utf-8"), "归档")
-    assert "`openspec archive <change 名> --yes`" in archive and "`openspec validate --specs --strict`" in archive
+    chain = "`openspec archive <change 名> --yes && openspec validate --specs --strict && rulemason check`"
+    assert chain in archive and archive.count("rulemason check") == 1
     assert "不就「是否同步主规格」询问用户" in archive and "verification.md" in archive
-    assert "运行 `rulemason check`" in archive and "原样转述一次" in archive and "不代用户配置 key" in archive
+    assert "原样转述一次" in archive and "不代用户配置 key" in archive
     assert "正好是 3" not in archive                                # 提示条件只在 check 里算（test_check 的 judge_onboarding_hint 系列）
+
+
+def test_archive_stops_before_check_on_failure():
+    archive = _section((ROOT / "rules/workflow-gates.md").read_text(encoding="utf-8"), "归档")
+    assert "退出码为 0 才执行下一步" in archive
+    rejected = _line(archive, "- **归档失败**")
+    assert "不校验、不巡检" in rejected and "说明文件状态" in rejected
+    failed = _line(archive, "- **归档成功但校验失败**")
+    assert "不运行巡检" in failed and "不重复归档" in failed
+    assert "主规格已合并" in failed and "等用户决定" in failed and "已授权" in failed
+    assert "只重跑后两步" in failed and "重验通过才巡检一次" in failed
 
 
 def test_entry_blocks_say_read_before_direct_edits():
