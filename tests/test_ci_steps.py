@@ -178,3 +178,17 @@ def test_quoted_substitution_cannot_introduce_checks(tmp_path):
     script = 'echo "$(printf "%s" "ok && pytest")" && rulemason check'
     result = inspect_ci(tmp_path, workflow("- run: " + script), "| 测试 | `pytest` |")
     assert result == ["PR：缺少测试（命令表：pytest）"]
+
+
+def test_multiline_substitution_does_not_discard_other_steps_or_jobs(tmp_path):
+    steps = ("- run: uv run ruff check .\n"
+             "- run: |\n    value=$(\n      printf ok\n    )\n"
+             "- run: rulemason check")
+    source = workflow(steps) + "  other:\n    runs-on: ubuntu-latest\n    steps:\n      - run: pytest\n"
+    assert inspect_ci(tmp_path, source) == []
+
+
+def test_case_pattern_inside_substitution_is_not_a_top_level_check(tmp_path):
+    steps = ('- run: |\n    value=$(case "$flag" in a) echo yes && pytest ;; esac)\n'
+             '- run: uv run ruff check . && rulemason check')
+    assert inspect_ci(tmp_path, workflow(steps)) == ["PR：无法确认测试（命令表：uv run pytest）"]

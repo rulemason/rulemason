@@ -125,6 +125,9 @@ def _shell_marks(line: str):
         pos = token.end()
         if raw == '"':
             quoted = not quoted
+        elif not quoted and boundary and raw == "case" and outer:
+            # case 模式的右括号并不关闭替换。整步交由人工确认。
+            raise ValueError("命令替换包含 case 分支")
         elif raw == "$(" or (not quoted and outer and raw == "("):
             outer.append((token.start(), quoted))
             quoted = False
@@ -207,11 +210,15 @@ def _steps(root: Path, job: Job, parent: State, directory: str, stack: tuple[Pat
         return [Command((), cwd, min(state, State.UNKNOWN))]
     for step in job.steps:
         active = step.state(state)
-        if step.uses.startswith("./"):
-            commands.extend(_local_action(root, step.uses, active, stack))
-        elif step.run:
-            path = posixpath.normpath(step.directory or cwd)
-            commands.extend(_commands(step.run, path, active))
+        path = posixpath.normpath(step.directory or cwd)
+        try:
+            if step.uses.startswith("./"):
+                commands.extend(_local_action(root, step.uses, active, stack))
+            elif step.run:
+                commands.extend(_commands(step.run, path, active))
+        except (OSError, ValueError, RuntimeError, yaml.YAMLError):
+            # 单步无法解析不影响同一触发器内其他步骤已提供的证据。
+            commands.append(Command((), path, min(active, State.UNKNOWN)))
     return commands
 
 
