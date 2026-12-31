@@ -43,6 +43,7 @@ class _Before(_Row):
 
 class _Record(_Row):
     version: int = Field(alias="schema", ge=1, le=1)
+    change: _Name | None = None
     required: list[_Name]
     scope: str = ""
     checks: list[_Check]
@@ -158,9 +159,19 @@ def _read_record(path: Path) -> _Record:
     return record
 
 
-def load_evidence(path: Path) -> VerificationReport:
+def load_evidence(path: Path, *, archive: bool = False) -> VerificationReport:
+    if archive and (not path.is_file() or path.resolve() != path.absolute()):
+        raise ValueError("归档记录路径无效")
     record = _read_record(path)
     required = set(record.required)
+    archive_gaps = []
+    if archive:
+        if not record.change or record.change != path.absolute().parent.name:
+            archive_gaps.append(rc.ItemResult("change", rc.STATUS_UNKNOWN, "变更名称缺失或与所在目录不符"))
+        for key in ("tests", "review"):
+            if key not in required:
+                archive_gaps.append(rc.ItemResult(key, rc.STATUS_UNKNOWN, "归档必需项未声明"))
+                required.add(key)
     missing = required.difference(row.id for row in record.checks)
     items = [_assess(row, row.id in required) for row in record.checks]
     counts = dict.fromkeys(_LABELS, 0)
@@ -175,7 +186,10 @@ def load_evidence(path: Path) -> VerificationReport:
         items.append(rc.ItemResult("执行", rc.STATUS_UNKNOWN, "无实际执行记录"))
     before = _before_items(record)
     items.extend(before)
+    items.extend(archive_gaps)
     outcome = _outcome(record, items, missing, before)
+    if archive_gaps and outcome == "no_changes":
+        outcome = "incomplete"
     ok = outcome == "passed"
     return VerificationReport(rc.SCHEMA, ok, rc.EXIT_OK if ok else rc.EXIT_NOT_PASS,
                               items, scope=record.scope, limits=_LIMITS,

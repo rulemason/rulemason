@@ -89,9 +89,9 @@
 
 ## 归档
 
-用户要归档时（含最小 change），先确认 tasks 全勾完且 change 目录有 `verification.md`。缺项就停下说明。规格增量自动并入主规格，**不就「是否同步主规格」询问用户**。
+归档前核对任务、`verification.md`，整批先跑 `rulemason archive-check --preflight <变更名…>`，失败即停。自动合并规格，**不就「是否同步主规格」询问用户**。
 
-自查通过后运行 `openspec archive <change 名> --yes && openspec validate --specs --strict && rulemason check`。不支持 `&&` 时逐条运行，退出码为 0 才执行下一步。禁止无条件串联或并行执行。
+逐项运行 `openspec archive <change 名> --yes && openspec validate --specs --strict && rulemason check`。不支持时逐条运行，退出码为 0 才执行下一步。禁止无条件串联或并行。
 
 - **归档失败**：立即停止，不校验、不巡检。核对并说明文件状态、原因和改法，修好后再归档。
 - **归档成功但校验失败**：立即停止，不运行巡检，不重复归档。说明 change 已移进 `archive/`、主规格已合并，指出不合格的主规格、原因和改法。已授权则按授权范围修正，否则等用户决定新建 change 还是授权直接改主规格。修正后只重跑后两步，重验通过才巡检一次。

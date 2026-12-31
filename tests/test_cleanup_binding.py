@@ -99,6 +99,7 @@ def test_partial_rerun_only_refreshes_its_own_checks(repo, packet):
     capture(repo, packet)
     write(repo, "src/lib/core", "edited")
     plan["runs"].append({"file": "final/retry.json", "command": "recheck"})
+    save_packet(root, plan, runs)
     snap = inspect(repo, "snapshot", root)
     runs.append(runs[-1] | {"command": "recheck", "snapshot": snap, "checks": runs[-1]["checks"][:1]})
     info = draft(repo, packet, data, bind=False, ready=False)["binding"]

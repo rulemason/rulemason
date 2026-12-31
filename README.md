@@ -346,6 +346,10 @@ rulemason update            # 刷新项目里的副本和入口：每个项目�
 
 要清这些遗留，运行 `/rulemason cleanup`。不带模块名时只诊断、不改文件。收尾列出还没做完的模块，最后一行给出下一步：下一条清理命令，或要先提交的路径。带模块名时只清这个模块，先列计划，等你确认，也可以只同意其中几条。清完由你提交，提交说明写成 `refactor(cleanup): <模块>`，下次诊断才会把它当作已完成。
 
+要核对顺序，在可信仓库根运行 `node "<技能目录>/cleanup-report.mjs" queue [模块…]`。省略模块时按顶层目录或文件分组，显式路径用不重叠的仓库相对路径。用 `--tests 路径` 或 `--production 路径` 校正测试分类，点名测试时加 `--include-tests`。只对抽样为低的模块传 `--low 模块`。收尾用 `--after 路径` 临时排除刚做完的范围，忽略低潜力标签。路径选项可重复。
+
+脚本只读 Git 与工作区，用本机 Ruff 检查 Python，软指标按项目豁免统计 ARG、ERA、BLE、S110、T201。仅在可信环境加 `--frontend` 加载本地 ESLint 测量 JS 和 TS 系列。`softGaps` 单列软指标缺口。其他条件相同时，缺行数的模块排在有行数的模块之后。核对 `gaps`、`uncertain` 和实际生产清单，其他文件类型、查重和抽样需另查。未测显示 `null`，部分测到超标时 `lowerBound` 为真。核实后看 `next.code`，按 `cleanup` 进入计划、按 `commit` 先检查待提交路径，或按 `none` 结束。脚本不会安装工具、提交或保存队列。
+
 <!-- TODO R5: recording of an existing-project baseline. Do not publish problem counts until recorded. -->
 
 </details>
@@ -373,6 +377,10 @@ rulemason update            # 刷新项目里的副本和入口：每个项目�
 JSON 的 `outcome` 区分核验通过 `passed`、失败 `failed`、不完整 `incomplete`、纯空比较 `no_changes` 和输入无效 `invalid`。只有第一种返回 0。`counts` 单列缺依据的通过声明和缺失的必需项，不重复计算改前复跑。`retry` 汇总未执行项的补跑方式。可选项未执行仍需检查原因和补跑方式。
 
 若要在归档巡检中复核，给上例的 `required` 和 `checks` 都加上 `review`，记录实际审查结果。把脱敏后的**原始输入**保存为变更目录里的 `verification.json`，另保留 `verification.md`。巡检要求 `tests` 和 `review` 都有通过依据。损坏记录会提示异常，不能用 `--json` 的输出替代原始输入。没有该文件时仅查文字是否写到审查和测试。巡检提示不改变退出码或下一步。
+
+归档前先从项目根目录执行 `rulemason archive-check --preflight change-a change-b`，一次列全本批变更名。只读检查每个活动变更的任务与汇报，全部通过才逐项归档。退出码 1 表示有缺口，2 表示输入无效，均须停下。仅有 Markdown 时只核对审查和测试字样，不能证明执行。预检不代替归档后的严格校验。
+
+有结构化记录时，在原始输入顶层加 `"change":"change-a"`，与所在变更目录同名。`tests` 和 `review` 均须声明为必需且有通过依据。单份可用 `rulemason result-check --record openspec/changes/change-a/verification.json --preset archive-evidence --json` 定位缺口。旧归档无须补录。
 
 `init` 和 `update` 本身不会全仓扫描你的文档，也不会改变 `check` 的退出码；但会为所选工具合并安装写后 Hook，在编辑 `.md` / `.mdx` 时即时调用 `rulemason hook`（中文排版 strict、文案卫生默认 hint 不阻断）。Hook 合并会保留你原有的配置，损坏 JSON 不强写覆盖。加 `--help` 可以看完整的范围和退出码：0 是通过（可以带提示），1 是未通过或无法判断，2 是输入有误。
 

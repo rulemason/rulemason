@@ -338,6 +338,10 @@ After setup, run `/rulemason` in the AI tool. Nothing is written until you confi
 
 To clear what remains, run `/rulemason cleanup`. With no module name it only diagnoses and changes nothing. It lists the modules still to do, and the last line is either the next cleanup command or the paths to commit first. With a module name it cleans just that module: it lists the plan first, and you can accept only some of it. You commit the result. Title the commit `refactor(cleanup): <module>` and the next diagnosis treats that module as done.
 
+To check the order, run `node "<skill directory>/cleanup-report.mjs" queue [modules…]` from a trusted repository root. Pass non-overlapping relative paths or omit them to group by top-level directory or file. Override test detection with `--tests path` or `--production path`. Use `--include-tests` for requested tests. Pass `--low module` only after sampling. At finish, `--after path` excludes the completed scope for this run and ignores low ratings. Path options are repeatable.
+
+The script reads Git and the working tree. Local Ruff checks Python and respects project exemptions for ARG, ERA, BLE, S110 and T201 counts. Only enable `--frontend` in a trusted environment to load local ESLint for JS and TS variants. See `softGaps` for missing soft metrics. With all else equal, modules with unknown line counts follow those with known counts. Check `gaps`, `uncertain` and production coverage. Review other file types, duplication and samples separately. Missing counts are `null`. A positive partial count sets `lowerBound`. After review, use `next.code` to plan cleanup (`cleanup`), review pending paths (`commit`) or finish (`none`). The script never installs tools, commits changes or saves a queue.
+
 <!-- TODO R5: recording of an existing-project baseline. Do not publish problem counts until recorded. -->
 
 </details>
@@ -365,6 +369,10 @@ Checks listed in `required` must pass with evidence. Give a `reason` for `failed
 JSON adds `outcome` (`passed`, `failed`, `incomplete`, `no_changes` for an empty comparison, or `invalid`). Only `passed` exits 0. The `counts` field separates unverified passes and missing required checks, excluding pre-change reruns. The `retry` list includes skipped checks and reruns. Inspect it even on success for optional skips.
 
 For archive inspection, add `review` to both `required` and `checks` with the actual review evidence. Save the redacted **input** as `verification.json` beside the required `verification.md`. Both `tests` and `review` need evidence of passing. Malformed records and `--json` output used as input are flagged. Without this optional file, inspection only checks for mentions of review and tests. Findings leave the exit code and next step unchanged.
+
+Before moving any change, run `rulemason archive-check --preflight change-a change-b` from the project root with the entire batch. Stop on missing evidence (1) or invalid input (2). This read-only check covers tasks and reports. Markdown alone only shows mentions of tests and review. Keep strict validation after each archive.
+
+For structured records, add a top-level `"change":"change-a"` matching the parent directory. Require both `tests` and `review` with evidence of passing. Inspect one record with `rulemason result-check --record openspec/changes/change-a/verification.json --preset archive-evidence --json`. Existing archives need no edits.
 
 `init` and `update` do not scan the whole repo or change the exit code of `check`. They do merge post-edit hooks for your selected tools so edits to `.md` / `.mdx` run `rulemason hook` automatically (CJK typography strict, prose hygiene hint by default). Existing hook entries are preserved, and malformed JSON is never overwritten. Add `--help` for the full scope and the exit codes: 0 is a pass (warnings allowed), 1 is a failure or an item that could not be judged, 2 is bad input.
 
