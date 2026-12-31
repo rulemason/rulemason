@@ -87,6 +87,8 @@ def _events(flow: Workflow) -> set[str]:
 def _tokens(words: list[str]) -> tuple[str, ...]:
     while words and re.match(r"^[A-Za-z_]\w*=", words[0]):
         words = words[1:]
+        if not words:
+            return (":",)  # 单独赋值也结束一条命令，不能让短路状态延续到下一行。
     if words[:2] == ["uv", "run"]:
         words = words[2:]
         # 只跳过不带值且不切换工作目录的执行选项，保留命令自身参数。
@@ -106,38 +108,60 @@ def _invocation(tokens: tuple[str, ...], cwd: str, state: State) -> Command:
     return Command(tokens, cwd, state)
 
 
-# 先找引号外的运算符，再去除参数的引号。否则 echo '&&' pytest 会虚构一个步骤。
-_SHELL = re.compile(r"""'[^']*'|"(?:[^"\\]|\\.)*"|\\.|\$\(|(?P<op>&&|\|\||[;|&#])|\s+|[^'"\\$;|&#\s]+|.""")
+# 单引号和转义字符整体消费。双引号内仍可嵌套命令替换，每一层独立跟踪引号。
+_PLAIN = re.compile(r"""'[^']*'|\\.|\$\(|&&|\|\||\s+|[^'"\\$;|&#()\s]+|.""")
+_DOUBLE = re.compile(r'\\.|\$\(|[^"\\$]+|.')
+_OPERATORS = {"&&", "||", ";", "|", "&"}
 
 
-def _substitution(line: str):
-    # 单个简单替换只影响内部调用。保留外部命令链，不能把读取版本号当成隐藏的测试。
-    match = re.search(r"\$\(([^();&|\n]+)\)", line)
-    if not match or line.count("$(") != 1:
-        yield (), "substitution"
-        return
-    yield _tokens(shlex.split(match[1])), "substitution"
-    yield from _segments(line[:match.start()] + "$unknown" + line[match.end():])
+def _shell_marks(line: str):
+    quoted = False
+    outer = []
+    boundary = True
+    pos = 0
+    while pos < len(line):
+        token = (_DOUBLE if quoted else _PLAIN).match(line, pos)
+        raw = token.group()
+        pos = token.end()
+        if raw == '"':
+            quoted = not quoted
+        elif raw == "$(" or (not quoted and outer and raw == "("):
+            outer.append((token.start(), quoted))
+            quoted = False
+        elif not quoted and outer and raw == ")":
+            start, quoted = outer.pop()
+            if not outer:
+                yield start, pos, "substitution"
+        elif not quoted and boundary and raw == "#":
+            pos = token.start()
+            break
+        elif not quoted and not outer and raw in _OPERATORS:
+            yield token.start(), pos, raw
+        boundary = raw.isspace() or raw in _OPERATORS or raw in ("$(", "(")
+    if outer or quoted:
+        raise ValueError("命令替换或引号未闭合")
+    yield pos, pos, ""
+
+
+def _substitution(text: str) -> tuple[str, ...]:
+    # 仅简单命令可定位到特定检查。复杂替换不向外层泄漏运算符或改变工作目录。
+    if any(op for _, _, op in _shell_marks(text)):
+        return ()
+    return _tokens(shlex.split(text))
 
 
 def _segments(line: str):
     start = 0
-    boundary = True
-    for token in _SHELL.finditer(line):
-        op = token.group("op")
-        raw = token.group()
-        if raw == "$(" or (raw.startswith('"') and "$(" in re.sub(r"\\.", " ", raw)):
-            yield from _substitution(line[start:])
-            return
-        if not op or (op == "#" and not boundary):
-            boundary = raw.isspace()
-            continue
-        yield _tokens(shlex.split(line[start:token.start()])), op
-        if op == "#":
-            return
-        start = token.end()
-        boundary = True
-    yield _tokens(shlex.split(line[start:])), ""
+    parts = []
+    for left, right, op in _shell_marks(line):
+        parts.append(line[start:left])
+        if op == "substitution":
+            yield _substitution(line[left + 2:right - 1]), op
+            parts.append("$unknown")
+        else:
+            yield _tokens(shlex.split("".join(parts))), op
+            parts.clear()
+        start = right
 
 
 def _cd(directory: str, target: str, active: State) -> str:

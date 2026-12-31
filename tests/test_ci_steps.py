@@ -157,3 +157,24 @@ def test_simple_substitution_is_specific_and_keeps_adjacent_commands(tmp_path):
     assert "PR：无法确认测试（命令表：uv run pytest）" in result
     assert "PR：缺少前端 lint（命令表：npm run lint）" in result
     assert len(result) == 2
+
+
+@pytest.mark.parametrize("script", [
+    "echo $(echo a && echo b) && " + ALL,
+    "false && echo $(echo a && echo b)\n" + ALL,
+    "false && value=$(echo a && echo b)\n" + ALL,
+    'echo "$(printf \')\')" && ' + ALL,
+    "echo $(echo $(printf a)) && " + ALL,
+    "echo $(printf a) $(printf b) && " + ALL,
+    "echo '$(literal)' $(printf a) && " + ALL,
+    "echo $(printf a) && " + ALL + " # $(ignored)",
+    'echo "$(printf \"%s\" \"x && y\")" && ' + ALL,
+])
+def test_substitution_keeps_later_checks(tmp_path, script):
+    assert not inspect_ci(tmp_path, workflow("- run: |\n" + indent(script, "    ")))
+
+
+def test_quoted_substitution_cannot_introduce_checks(tmp_path):
+    script = 'echo "$(printf "%s" "ok && pytest")" && rulemason check'
+    result = inspect_ci(tmp_path, workflow("- run: " + script), "| 测试 | `pytest` |")
+    assert result == ["PR：缺少测试（命令表：pytest）"]
