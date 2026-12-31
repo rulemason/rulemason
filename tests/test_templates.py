@@ -285,6 +285,9 @@ def test_cleanup_diagnostic_priority():
     assert "--min-lines 5 --min-tokens 50" in metrics and "检测下限" in metrics
     assert "只传 Python 生产文件" in metrics and "退出码 8 且仅报 R0801" in metrics
     assert "--ignore-noqa" in metrics and "未测" in metrics
+    assert "--show-files -- <文件清单>" in metrics and "--select C901,E902" in metrics
+    probe = body[body.index("**复杂度探针**"):body.index("**逐函数复杂度报告**")]
+    assert "--no-inline-config" in probe and "filePath" in probe
     finish = body[body.index("6. **收尾**"):]
     assert "按「只诊断」的范围与排序重算" in finish and "不再抽样" in finish
 
