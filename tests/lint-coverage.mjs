@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import base from "../lint/eslint-base.mjs";
 
+if (process.env.RULEMASON_CI_NODE) {
+  assert.equal(process.versions.node, process.env.RULEMASON_CI_NODE, "Node 版本与必需检查不符");
+}
 const require = createRequire(import.meta.url);
 try {
   require.resolve("eslint");
@@ -11,6 +14,9 @@ try {
   throw error;
 }
 const { Linter } = require("eslint");
+if (process.env.RULEMASON_CI_ESLINT) {
+  assert.equal(Linter.version, process.env.RULEMASON_CI_ESLINT, "ESLint 版本与必需检查不符");
+}
 if (Number.parseInt(Linter.version, 10) < 9) process.exit(77);
 
 const linter = new Linter();

@@ -1,0 +1,21 @@
+# 本仓 PR、主分支和发布构建共用同一套离线测试前提。
+name: Set up Rulemason checks
+description: 准备固定版本的工具并要求运行 ESLint 探针
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@v7
+    - uses: actions/setup-node@v6
+      with:
+        node-version: '22.22.2'
+        package-manager-cache: false
+    - shell: bash
+      env:
+        RULEMASON_CI_NODE: '22.22.2'
+        RULEMASON_CI_ESLINT: '10.17.0'
+      run: |
+        probe="$(mktemp -d "$RUNNER_TEMP/rulemason-eslint.XXXXXXXX")"
+        npm install --prefix "$probe" --ignore-scripts --no-audit --no-fund --no-save "eslint@$RULEMASON_CI_ESLINT"
+        echo "NODE_PATH=$probe/node_modules" >> "$GITHUB_ENV"
+        echo "RULEMASON_CI_NODE=$RULEMASON_CI_NODE" >> "$GITHUB_ENV"
+        echo "RULEMASON_CI_ESLINT=$RULEMASON_CI_ESLINT" >> "$GITHUB_ENV"

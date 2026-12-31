@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 from conftest import write
 
 from rulemason.shared import SOURCE_ROOT
@@ -71,12 +73,54 @@ def test_ruff_file_exemption(tmp_path):
     assert _ruff(source, config=config, filename="new.py") == _ruff(source) == [("C901", 1)]
 
 
+def _missing_probe(reason):
+    if os.environ.get("RULEMASON_CI_ESLINT"):
+        pytest.fail(reason)
+    pytest.skip(reason)
+
+
 def test_eslint_base():
     if not shutil.which("node"):
-        pytest.skip("缺少 Node，未测 ESLint")
-    result = subprocess.run(
-        ["node", str(Path(__file__).with_name("lint-coverage.mjs"))], capture_output=True, text=True,
-    )
+        _missing_probe("缺少 Node，安装 Node 后再测 ESLint")
+    command = ["node", str(Path(__file__).with_name("lint-coverage.mjs"))]
+    result = subprocess.run(command, capture_output=True, text=True)
     if result.returncode == 77:
-        pytest.skip("未测 ESLint，请将 NODE_PATH 指向已安装 ESLint 9 的 node_modules 再运行")
+        version = os.environ.get("RULEMASON_CI_ESLINT") or "9 或更高版本"
+        _missing_probe(f"未测 ESLint，请将 NODE_PATH 指向已安装 ESLint {version} 的 node_modules 再运行")
     assert result.returncode == 0, result.stderr
+
+    for name, tool in (("RULEMASON_CI_NODE", "Node"), ("RULEMASON_CI_ESLINT", "ESLint")):
+        mismatch = subprocess.run(command, env={**os.environ, name: "0.0.0"}, capture_output=True, text=True)
+        assert mismatch.returncode == 1 and f"{tool} 版本与必需检查不符" in mismatch.stderr
+
+
+@pytest.mark.parametrize("required", [True, False])
+@pytest.mark.parametrize("missing", ["Node", "ESLint"])
+def test_missing_probe_dependency(monkeypatch, required, missing):
+    if required:
+        monkeypatch.setenv("RULEMASON_CI_ESLINT", "10.17.0")
+    else:
+        monkeypatch.delenv("RULEMASON_CI_ESLINT", raising=False)
+    monkeypatch.setattr(shutil, "which", lambda _: None if missing == "Node" else "node")
+    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: subprocess.CompletedProcess(a, 77))
+    expected = pytest.fail.Exception if required else pytest.skip.Exception
+    with pytest.raises((pytest.fail.Exception, pytest.skip.Exception), match=missing) as error:
+        test_eslint_base()
+    assert error.type is expected
+
+
+def test_ci_and_publish_share_required_checks():
+    for workflow, job in (("ci", "test"), ("publish", "build")):
+        path = SOURCE_ROOT / f".github/workflows/{workflow}.yml"
+        steps = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"][job]["steps"]
+        setup = next(i for i, step in enumerate(steps) if step.get("uses") == "./.github/actions/verify")
+        commands = [step.get("run") for step in steps[setup + 1:]]
+        assert commands[:2] == ["uv run ruff check .", "uv run pytest -rs"]
+    action = SOURCE_ROOT / ".github/actions/verify/action.yml"
+    steps = yaml.safe_load(action.read_text(encoding="utf-8"))["runs"]["steps"]
+    node = next(step for step in steps if step.get("uses", "").startswith("actions/setup-node@"))
+    run = next(step for step in steps if "RULEMASON_CI_ESLINT" in step.get("env", {}))
+    assert run["env"]["RULEMASON_CI_NODE"] == node["with"]["node-version"]
+    assert run["env"]["RULEMASON_CI_ESLINT"]
+    for key in ("NODE_PATH", "RULEMASON_CI_NODE", "RULEMASON_CI_ESLINT"):
+        assert any(line.startswith(f'echo "{key}=') and '>> "$GITHUB_ENV"' in line for line in run["run"].splitlines())

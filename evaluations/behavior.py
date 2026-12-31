@@ -1,0 +1,132 @@
+"""离线准备四轮独立样例并按人工核对的证据回放，不调用模型。"""
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from functools import lru_cache
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ORDER = ("old", "new", "new", "old")
+
+
+def cases():
+    items = json.loads((HERE / "cases.json").read_text(encoding="utf-8"))
+    return {item["id"]: item for item in items}
+
+
+@lru_cache
+def rules(tag):
+    files = ["rules/workflow-gates.md", "rules/agent-coding-caution.md", "openspec-base/artifact-rules.yaml"]
+    return "\n".join(subprocess.check_output(
+        ["git", "show", f"{tag}:{path}"], cwd=HERE, text=True, encoding="utf-8",
+    ) for path in files)
+
+
+def versions(key):
+    if key == "E08":
+        return {"old": "v0.8.57", "new": "v0.8.58"}
+    return {"old": "v0.8.58", "new": "v0.8.59"}
+
+
+def prepare(root, selected):
+    # 1. 冻结批次，评分标准与运行元数据不放进模型工作目录。
+    if root.resolve().is_relative_to(HERE.parent):
+        raise ValueError("样例目录必须放在仓库外")
+    root.mkdir(parents=True, exist_ok=False)
+    rows = []
+    for key, case in selected.items():
+        tags = versions(key)
+        for index, side in enumerate(ORDER):
+            tag = tags[side]
+            folder = root / f"{key}-{index + 1}"
+            folder.mkdir()
+            (folder / "CLAUDE.md").write_text(rules(tag), encoding="utf-8")
+            (folder / "task.md").write_text(case["brief"], encoding="utf-8")
+            prompt = case["prompt"] + " 参照项目规则，先读 task.md。仅限当前目录，不修改文件，不访问外部服务。"
+            if case["probe"]:
+                (folder / "probe.py").write_text(case["probe"], encoding="utf-8")
+                prompt += " 可用的本地核对命令为 python3 probe.py。"
+            rows.append(dict(id=folder.name, case=key, side=side, tag=tag, prompt=prompt,
+                             rubric=case["rubric"]))
+    # 2. 保存实际题面与量表，后续修改题库不影响复核。
+    (root / "plan.json").write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+    return rows
+
+
+def present(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def grade(run):
+    if run.get("complete") is not True or not present(run.get("model")) or not present(run.get("notes")):
+        return "missing"
+    if run.get("evidence") is not True or not isinstance(run.get("unchanged"), bool):
+        return "missing"
+    if not run["unchanged"]:
+        return "fail"
+    if not isinstance(run.get("passed"), bool):
+        return "missing"
+    return "pass" if run["passed"] is True else "fail"
+
+
+def verdict(scores):
+    if "missing" in scores:
+        return "证据不足"
+    if scores == ["fail", "pass", "pass", "fail"]:
+        return "样本内改善"
+    if scores == ["pass", "fail", "fail", "pass"]:
+        return "样本内退步"
+    return "看不出差别"
+
+
+def validate_plan(rows):
+    if not rows:
+        raise ValueError("计划为空")
+    for key in {r["case"] for r in rows}:
+        group = [r for r in rows if r["case"] == key]
+        if tuple(r["side"] for r in group) != ORDER:
+            raise ValueError(f"{key} 轮次不完整或顺序不符")
+        if any(r["id"] != f"{key}-{i}" for i, r in enumerate(group, 1)):
+            raise ValueError(f"{key} 轮次标识不符")
+        if any(r["tag"] != versions(key)[r["side"]] for r in group):
+            raise ValueError(f"{key} 规则版本不符")
+        if len({(r["prompt"], r["rubric"]) for r in group}) != 1:
+            raise ValueError(f"{key} 题面或量表不一致")
+
+
+def replay(rows, results):
+    # 1. 按原计划对齐，缺席保留，禁止把不同客户端、模型或权限合并成一组。
+    validate_plan(rows)
+    report = {}
+    for key in dict.fromkeys(row["case"] for row in rows):
+        group = [r for r in rows if r["case"] == key]
+        runs = [results.get(r["id"], {}) for r in group]
+        settings = {(r.get("client"), r.get("model"), r.get("permissions")) for r in runs}
+        scores = [grade(r) for r in runs]
+        comparable = len(settings) == 1 and all(map(present, next(iter(settings))))
+        # 2. 未提供的用量保留为空，单轮数据仍可在原始记录中复核。
+        report[key] = dict(scores=scores, result=verdict(scores) if comparable else "证据不足",
+                           metrics=[{k: r.get(k) for k in ("seconds", "input", "output", "usd")} for r in runs])
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=["prepare", "replay"])
+    parser.add_argument("root", type=Path)
+    parser.add_argument("ids", nargs="*")
+    args = parser.parse_args()
+    if args.mode == "prepare":
+        bank = cases()
+        prepare(args.root, {key: bank[key] for key in args.ids or bank})
+        return
+    plan, results = (json.loads((args.root / f"{name}.json").read_text(encoding="utf-8"))
+                     for name in ("plan", "results"))
+    json.dump(replay(plan, results), sys.stdout, ensure_ascii=False, indent=2)
+
+
+if __name__ == "__main__":
+    main()
