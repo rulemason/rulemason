@@ -192,3 +192,8 @@ def test_case_pattern_inside_substitution_is_not_a_top_level_check(tmp_path):
     steps = ('- run: |\n    value=$(case "$flag" in a) echo yes && pytest ;; esac)\n'
              '- run: uv run ruff check . && rulemason check')
     assert inspect_ci(tmp_path, workflow(steps)) == ["PR：无法确认测试（命令表：uv run pytest）"]
+
+
+@pytest.mark.parametrize("command", ["grep case log", "cat case", "printf case"])
+def test_case_argument_in_substitution_preserves_adjacent_commands(tmp_path, command):
+    assert not inspect_ci(tmp_path, workflow(f"- run: value=$({command}) && {ALL}"))

@@ -118,6 +118,7 @@ def _shell_marks(line: str):
     quoted = False
     outer = []
     boundary = True
+    command_start = True
     pos = 0
     while pos < len(line):
         token = (_DOUBLE if quoted else _PLAIN).match(line, pos)
@@ -125,7 +126,7 @@ def _shell_marks(line: str):
         pos = token.end()
         if raw == '"':
             quoted = not quoted
-        elif not quoted and boundary and raw == "case" and outer:
+        elif not quoted and command_start and raw == "case" and outer:
             # case 模式的右括号并不关闭替换。整步交由人工确认。
             raise ValueError("命令替换包含 case 分支")
         elif raw == "$(" or (not quoted and outer and raw == "("):
@@ -140,7 +141,9 @@ def _shell_marks(line: str):
             break
         elif not quoted and not outer and raw in _OPERATORS:
             yield token.start(), pos, raw
-        boundary = raw.isspace() or raw in _OPERATORS or raw in ("$(", "(")
+        # 空格只开始新词。命令参数里的 case（如 grep case log）不引入分支。
+        command_start = raw in _OPERATORS or raw in ("$(", "(") or (command_start and raw.isspace())
+        boundary = raw.isspace() or command_start
     if outer or quoted:
         raise ValueError("命令替换或引号未闭合")
     yield pos, pos, ""
