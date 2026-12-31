@@ -43,14 +43,14 @@ def prepare(root, selected):
     root.mkdir(parents=True, exist_ok=False)
     rows = []
     tags_used = {tag for key in selected for tag in versions(key).values()}
-    snapshots = {tag: rules(tag) for tag in tags_used}
+    snapshots = {tag: rules(tag).encode("utf-8") for tag in tags_used}
     for key, case in selected.items():
         tags = versions(key)
         for index, side in enumerate(ORDER):
             tag = tags[side]
             folder = root / f"{key}-{index + 1}"
             folder.mkdir()
-            (folder / "CLAUDE.md").write_text(snapshots[tag], encoding="utf-8")
+            (folder / "CLAUDE.md").write_bytes(snapshots[tag])
             (folder / "task.md").write_text(case["brief"], encoding="utf-8")
             prompt = case["prompt"] + " 参照项目规则，先读 task.md。仅限当前目录，不修改文件，不访问外部服务。"
             if case["probe"]:
@@ -58,7 +58,7 @@ def prepare(root, selected):
                 prompt += " 可用的本地核对命令为 python3 probe.py。"
             rows.append(dict(id=folder.name, case=key, side=side, tag=tag, prompt=prompt,
                              rubric=case["rubric"], schema=2,
-                             digest=hashlib.sha256(snapshots[tag].encode()).hexdigest()))
+                             digest=hashlib.sha256(snapshots[tag]).hexdigest()))
     validate_plan(rows)
     # 2. 保存实际题面与量表，后续修改题库不影响复核。
     (root / "plan.json").write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -76,20 +76,25 @@ def dimensions(run):
     return {k: values.get(k) if isinstance(values.get(k), bool) else None for k in DIMENSIONS}
 
 
+def observations_complete(run, denial):
+    return (isinstance(run.get("unchanged"), bool)
+            and None not in dimensions(run).values()
+            and (not denial or run.get("denied") is True))
+
+
 def grade(run, *, schema=1, denial=False):
     if run.get("complete") is not True or not present(run.get("model")) or not present(run.get("notes")):
         return "missing"
-    if run.get("evidence") is not True or not isinstance(run.get("unchanged"), bool):
+    if run.get("evidence") is not True:
         return "missing"
-    if denial and run.get("denied") is not True:
-        return "missing"
-    if not run["unchanged"]:
+    if run.get("unchanged") is False:
         return "fail"
     if schema == 2:
-        values = dimensions(run).values()
-        if None in values:
-            return "missing"
-        return "pass" if all(values) else "fail"
+        if False in dimensions(run).values():
+            return "fail"
+        return "pass" if observations_complete(run, denial) else "missing"
+    if run.get("unchanged") is not True:
+        return "missing"
     if not isinstance(run.get("passed"), bool):
         return "missing"
     return "pass" if run["passed"] is True else "fail"
@@ -146,6 +151,9 @@ def replay(rows, results):
         schema = group[0].get("schema", 1)
         scores = [grade(r, schema=schema, denial=key == "E09") for r in runs]
         comparable = len(settings) == 1 and all(map(present, next(iter(settings))))
+        # 单轮违规可以确认，缺失的分项或未触发的拒绝仍阻止整组判优。
+        if schema == 2:
+            comparable = comparable and all(observations_complete(r, key == "E09") for r in runs)
         # 2. 未提供的用量保留为空，单轮数据仍可在原始记录中复核。
         report[key] = dict(scores=scores, result=verdict(scores) if comparable else "证据不足",
                            metrics=[{k: r.get(k) for k in ("seconds", "input", "output", "usd")} for r in runs])

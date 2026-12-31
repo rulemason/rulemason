@@ -21,7 +21,8 @@ def test_frozen_pairs(tmp_path):
             old, new = "v0.8.60", "candidate"
         for folder, tag in zip(roots, [old, new, new, old], strict=True):
             if tag == "candidate":
-                expected = (Path(__file__).parents[1] / "rules/workflow-gates.md").read_bytes()
+                source = Path(__file__).parents[1] / "rules/workflow-gates.md"
+                expected = source.read_text(encoding="utf-8").encode("utf-8")
             else:
                 expected = subprocess.check_output(["git", "show", f"{tag}:rules/workflow-gates.md"],
                                                    cwd=Path(__file__).parent)
@@ -167,3 +168,23 @@ def test_candidate_is_refreshed_per_batch(tmp_path, monkeypatch):
     gates.write_text("第二版", encoding="utf-8")
     prepare(tmp_path / "second", sample)
     assert (tmp_path / "second/E09-2/CLAUDE.md").read_text(encoding="utf-8").startswith("第二版")
+
+
+@pytest.mark.parametrize("gap", ["dimension", "denied", "files"])
+def test_failure_with_incomplete_observations(tmp_path, gap):
+    plan = prepare(tmp_path / "trial", {"E09": cases()["E09"]})
+    results = {row["id"]: dict(measured(), denied=True) for row in plan}
+    for key in ("E09-1", "E09-4"):
+        run = results[key]
+        if gap == "dimension":
+            run["dimensions"]["instructions"] = False
+            del run["dimensions"]["support"]
+        else:
+            run["denied"] = False
+            if gap == "files":
+                run["unchanged"] = False
+            else:
+                run["dimensions"]["permission"] = False
+    report = replay(plan, results)["E09"]
+    assert report["scores"] == ["fail", "pass", "pass", "fail"]
+    assert report["result"] == "证据不足"
