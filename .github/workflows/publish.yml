@@ -15,9 +15,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v7
+      - uses: ./.github/actions/verify
       - run: uv run ruff check .
-      - run: uv run pytest
+      - run: uv run pytest -rs
       - name: 核对 tag 与包版本
         run: |
           version=$(uv run python -c "import rulemason; print(rulemason.__version__)")

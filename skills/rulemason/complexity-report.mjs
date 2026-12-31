@@ -1,5 +1,7 @@
 // 从两侧完整的 Ruff 或 ESLint 输出生成可复算的逐函数复杂度报告。
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
+import { lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 function relativeFile(root, filename) {
@@ -150,8 +152,204 @@ function report(args) {
   return lines.join("\n") + "\n";
 }
 
+// 增量审查只读基线对象和工作区文件。参数直接传给工具，不交给 shell。
+function command(program, args, input) {
+  const result = spawnSync(program, args, {
+    input, encoding: "utf8", maxBuffer: 32 * 1024 * 1024,
+  });
+  if (result.error) throw result.error;
+  // Ruff 发现诊断时返回 1，仍需解析实际内容。
+  if (result.status !== 0 && !(program === "ruff" && input !== undefined && result.status === 1)) {
+    throw new Error(program + "：" + (result.stderr.trim() || "未正常结束"));
+  }
+  return result.stdout;
+}
+
+function scope(ref, tool) {
+  const git = (...args) => command("git", ["--no-optional-locks", ...args]);
+  if (git("rev-parse", "--show-prefix").trim()) throw new Error("请在 Git 根目录运行");
+  const base = git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}").trim();
+  const tracked = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", base, "--");
+  const others = git("ls-files", "-z", "--others", "--exclude-standard");
+  const pattern = tool === "ruff" ? /\.pyi?$/u : /\.(?:[cm]?[jt]s|[jt]sx)$/u;
+  const files = [...new Set((tracked + others).split("\0").filter(file => pattern.test(file)))].sort();
+  const entries = new Map();
+  if (files.length) {
+    for (const line of git("ls-tree", "-rz", base).split("\0")) {
+      const tab = line.indexOf("\t");
+      if (tab >= 0) entries.set(line.slice(tab + 1), line.slice(0, tab));
+    }
+  }
+  return { base, files, entries };
+}
+
+function sources(file, entry) {
+  let before = null;
+  if (entry) {
+    const [mode, type, oid] = entry.split(" ");
+    if (type !== "blob" || !mode.startsWith("100")) throw new Error("基线为链接或非常规文件");
+    before = command("git", ["cat-file", "blob", oid]);
+  }
+  // 逐级排除链接，避免通过被替换成链接的父目录读取仓库外文件。
+  let current = "";
+  for (const part of file.split("/")) {
+    current = path.join(current, part);
+    const stat = lstatSync(current, { throwIfNoEntry: false });
+    if (!stat) return [before, null];
+    if (stat.isSymbolicLink()) throw new Error("不读取符号链接");
+    if (current === path.normalize(file) && !stat.isFile()) throw new Error("不是普通文件");
+  }
+  return [before, readFileSync(current, "utf8")];
+}
+
+function pythonMetrics(file, source) {
+  const rows = JSON.parse(command("ruff", ["check", "--isolated", "--no-cache", "--ignore-noqa",
+    "--select", "C901,ARG", "--config", "lint.mccabe.max-complexity=0", "--output-format", "json",
+    "--stdin-filename", path.resolve(file), "-"], source));
+  const functions = ruffRecords(process.cwd(), rows.filter(row => !row.code?.startsWith("ARG")));
+  const hints = [];
+  for (const row of rows) {
+    if (!row.code?.startsWith("ARG")) continue;
+    const line = row.location.row;
+    const owner = functions.filter(fn => fn.line <= line).at(-1);
+    const param = /`([^`]+)`$/u.exec(row.message)?.[1];
+    if (!param) throw new Error("不能识别 Ruff 参数诊断");
+    hints.push({ line, key: [owner?.name, row.code, param], label: "未用参数候选 " + param + "，先核对回调或接口" });
+  }
+  return { functions, hints };
+}
+
+// 只找同一语句列表中紧邻的两个调用，单条 return 与外层声明不参与。
+function siblingCalls(context) {
+  function enclosingName(block) {
+    const fn = context.sourceCode.getAncestors(block).reverse().find(node => /Function/u.test(node.type));
+    const binding = fn?.parent;
+    return fn?.id?.name ?? binding?.id?.name ?? binding?.key?.name;
+  }
+
+  function inspect(block) {
+    const { body } = block;
+    if (body.length < 2) return;
+    const owner = enclosingName(block);
+    for (let i = 1; i < body.length; i++) {
+      const prev = body[i - 1], next = body[i];
+      if (prev.expression?.type !== "CallExpression" || next.expression?.type !== "CallExpression") continue;
+      if (prev.loc.end.line !== next.loc.start.line) continue;
+      const pair = [owner, context.sourceCode.getText(prev), context.sourceCode.getText(next)];
+      context.report({ node: next, message: JSON.stringify(pair) });
+    }
+  }
+  return { Program: inspect, BlockStatement: inspect };
+}
+
+async function frontendMetrics() {
+  const root = path.resolve(process.env.PROBE_ROOT || ".");
+  const require = createRequire(path.join(root, "package.json"));
+  const { Linter } = require("eslint");
+  if (Number.parseInt(Linter.version, 10) < 9) throw new Error("需要 ESLint 9 或以上");
+  process.env.PROBE_ROOT = root;
+  process.env.PROBE_MAX = "0";
+  const { default: config } = await import("./complexity-probe.mjs");
+  const linter = new Linter();
+  const trial = {
+    plugins: { trial: { rules: { calls: { create: siblingCalls } } } },
+    rules: { "trial/calls": "warn" },
+  };
+  function measure(file, source) {
+    const messages = linter.verify(source, [...config, trial], { filename: file, allowInlineConfig: false });
+    const error = messages.find(m => m.fatal || !m.ruleId);
+    if (error) throw new Error(error.message);
+    const functions = eslintRecords(process.cwd(), [{ filePath: path.resolve(file), messages, suppressedMessages: [] }]);
+    const hints = messages.filter(m => m.ruleId === "trial/calls")
+      .map(m => ({ line: m.line, key: m.message, label: "同行连续调用（试验），核对是否分行" }));
+    return { functions, hints };
+  }
+  return { version: "ESLint " + Linter.version, measure };
+}
+
+function addedHints(file, before, after) {
+  const counts = new Map();
+  for (const item of before) {
+    const key = JSON.stringify(item.key);
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  const notes = [];
+  for (const item of after) {
+    const key = JSON.stringify(item.key);
+    const count = counts.get(key) || 0;
+    if (count) counts.set(key, count - 1);
+    else notes.push(tableRow([file, "—", item.label, "—", "—", item.line, "—"]));
+  }
+  return [...new Set(notes)];
+}
+
+function deltaRows(group, limit, uncertain) {
+  const { file, name, before, after } = group;
+  const row = (label, old, now) => tableRow([file, name ?? "匿名", label,
+    old?.line ?? "—", old?.score ?? "—", now?.line ?? "—", now?.score ?? "—"]);
+  if (name === null || before.length > 1 || after.length > 1) {
+    // 无法稳定配对时只列需要复核的超标项，避免把普通匿名回调全列一遍。
+    if (![...before, ...after].some(item => item.score > limit)) return [];
+    const reason = name === null ? "无法确认（匿名）" : "无法确认（同名）";
+    return [...before.map(old => row(reason, old)), ...after.map(now => row(reason, null, now))];
+  }
+  const [old] = before, [now] = after;
+  if (!now) return [row("无法确认（移除、移动或拆分）", old)];
+  if (!old) {
+    if (now.score <= limit) return [];
+    return [row(uncertain ? "无法确认（超标，复核移动或改名）" : "新增超标", null, now)];
+  }
+  if (old.score === now.score) return [];
+  if (now.score < old.score) return [row("改善", old, now)];
+  if (now.score <= limit) return [row("增加，未超标", old, now)];
+  return [row(old.score > limit ? "继续恶化" : "新超标", old, now)];
+}
+
+async function changes([tool, value, ref, ...exempt]) {
+  const limit = Number(value);
+  if (!["ruff", "eslint"].includes(tool) || !Number.isSafeInteger(limit) || limit < 1 || !ref) {
+    throw new Error("用法：--changes <ruff|eslint> <基础上限> <基线提交> [豁免路径...]");
+  }
+  try {
+    // 1. 两侧均成功才接收这个文件，缺测不能解释为没有函数。
+    const { base, files, entries } = scope(ref, tool);
+    const title = "## " + tool + " 增量审查（" + base + " → 工作区，上限 " + limit + "）\n";
+    if (!files.length) return title + "无检查对象\n";
+    const { version, measure } = tool === "ruff"
+      ? { version: command("ruff", ["--version"]).trim(), measure: pythonMetrics }
+      : await frontendMetrics();
+    const before = [], after = [], notes = [], gaps = [];
+    const empty = { functions: [], hints: [] };
+    for (const file of files) {
+      try {
+        const [a, b] = sources(file, entries.get(file)).map(text => text === null ? empty : measure(file, text));
+        before.push(...a.functions);
+        after.push(...b.functions);
+        notes.push(...addedHints(file, a.hints, b.hints));
+      } catch (error) {
+        gaps.push(tableRow([file, "—", "未测：" + error.message, "—", "—", "—", "—"]));
+      }
+    }
+
+    // 2. 有单侧消失或漏测时，另一侧的首次出现可能来自迁移。
+    const groups = groupsByFunction(before, after);
+    const uncertain = gaps.length > 0 || groups.some(g => g.before.length > g.after.length);
+    const details = groups.flatMap(g => deltaRows(g, limit, uncertain));
+    const lines = [title, version + "，范围 " + files.length + " 个文件", "",
+      "| 文件 | 范围 |", "| --- | --- |",
+      ...files.map(file => tableRow([file, exempt.includes(file) ? "豁免文件，重点复核" : "按基础上限"])),
+      "", "| 文件 | 函数 | 提醒 | 改前行 | 改前值 | 改后行 | 改后值 |",
+      "| --- | --- | --- | ---: | ---: | ---: | ---: |", ...gaps, ...details, ...notes];
+    if (!gaps.length && !details.length && !notes.length) lines.push("无增量提醒");
+    return lines.join("\n") + "\n";
+  } catch (error) {
+    return tool + " 未测：" + error.message + "\n";
+  }
+}
+
 try {
-  process.stdout.write(report(process.argv.slice(2)));
+  const args = process.argv.slice(2);
+  process.stdout.write(args[0] === "--changes" ? await changes(args.slice(1)) : report(args));
 } catch (error) {
   process.stderr.write(error.message + "\n");
   process.exitCode = 1;
