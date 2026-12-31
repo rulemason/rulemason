@@ -656,6 +656,52 @@ def test_artifact_base_limits():
     assert "Context 里的关键事实注明出处（文件与行，或可复现的命令），没有核实的标「未核实」" in base["design"]
 
 
+def test_design_evidence_scope_and_distribution():
+    design = check.base_artifact_rules()["design"]
+    evidence = [item for item in design if "高风险决策" in item]
+    assert len(evidence) == 1
+    for phrase in ("仅对高风险决策", "关键事实", "代码位置", "推演", "实测结果",
+                   "安全且低成本", "优先实测", "未核实", "独立审查"):
+        assert phrase in evidence[0]
+    assert check.project_artifact_rules(ROOT)["design"].count(evidence[0]) == 1
+
+
+def test_design_evidence_upgrade_preserves_custom_config(tmp_path):
+    path = "openspec/config.yaml"
+    base = check.base_artifact_rules()
+    base["design"] = [s for s in base["design"] if "高风险决策" not in s] + ["项目追加的约定"]
+    original = {"context": "项目说明", "rules": base, "operations": {"apply": {"guidance": ["项目提示"]}}}
+    text = yaml.safe_dump(original, allow_unicode=True, sort_keys=False, width=10000)
+    text = text.replace("项目追加的约定", "项目追加的约定  # 保留原因")
+    write(tmp_path, path, text)
+    assert any("高风险决策" in item for item in check.artifact_rules_diff(tmp_path))
+
+    plan = init.Plan()
+    init.plan_artifact_rules(tmp_path, plan)
+    assert (tmp_path / path).read_text(encoding="utf-8") == text
+    updated = plan.writes[path]
+    added = [line for line in updated.splitlines(keepends=True) if "高风险决策" in line]
+    assert len(added) == 1
+    assert updated.replace(added[0], "") == text
+    assert updated.index("项目追加的约定") < updated.index(added[0])
+    write(tmp_path, path, updated)
+    assert not check.artifact_rules_diff(tmp_path)
+    repeat = init.Plan()
+    init.plan_artifact_rules(tmp_path, repeat)
+    assert not repeat.writes
+
+
+def test_design_evidence_preserves_unsupported_inline_list(tmp_path):
+    path = "openspec/config.yaml"
+    original = "rules:\n  design: [保留项目规则]\n"
+    write(tmp_path, path, original)
+    plan = init.Plan()
+    init.plan_artifact_rules(tmp_path, plan)
+    assert path not in plan.writes
+    assert (tmp_path / path).read_text(encoding="utf-8") == original
+    assert any("无法安全合并" in note for note in plan.notes)
+
+
 def test_eslint_wording_per_file_and_react_equivalence():
     base = (ROOT / "lint/eslint-base.mjs").read_text(encoding="utf-8")
     assert "最复杂函数" not in base and "按文件追加条目" in base and "不提高全局上限" in base   # 旧口径教人全局取最大值
@@ -710,6 +756,59 @@ def _section(text: str, heading: str) -> str:
 
 def _line(text: str, prefix: str) -> str:
     return next(line for line in text.splitlines() if line.startswith(prefix))
+
+
+def test_skill_confirms_project_test_conditions():
+    setup = _section((SKILL / "SKILL.md").read_text(encoding="utf-8"), "2. 补项目信息")
+    conditions = _line(setup, "   **测试前提**")
+    for phrase in ("确认", "命令表", "服务", "工具版本", "非敏感开关", "CI", "可选", "脱敏补跑方法",
+                   "不记录凭据", "保留原命令", "不自动切换环境"):
+        assert phrase in conditions
+
+
+@pytest.fixture
+def completion_report():
+    text = (ROOT / "rules/workflow-gates.md").read_text(encoding="utf-8")
+    return _section(text, "apply 最后一个任务做完、汇报完成之前")
+
+
+def test_completion_reports_actual_coverage(completion_report):
+    for phrase in ("verification.md", "失败优先", "未执行", "是否必需", "脱敏补跑方法",
+                   "不适用", "无检查对象",
+                   "比较范围", "仍跑必需检查", "不得报全过", "跳过", "原因"):
+        assert phrase in completion_report
+
+
+def test_completion_preserves_first_failure_evidence(completion_report):
+    for phrase in ("改前失败数", "各失败首条原因", "改后复跑结果", "未存档", "不自动恢复旧代码"):
+        assert phrase in completion_report
+
+
+@pytest.fixture
+def review_gate():
+    text = (ROOT / "rules/workflow-gates.md").read_text(encoding="utf-8")
+    return _section(text, "自动精简与代码审查（apply 后）")
+
+
+def test_review_gate_requires_block_evidence(review_gate):
+    for phrase in ("审查要求", "输入、预期、实际或推演", "规格或任务", "风险路径、条件和影响",
+                   "实现者安全复核", "修前复现", "修后复测", "有反证", "记录尝试和结果",
+                   "安全问题或缺条件时不得降级", "无法安全验证时立即记录缺失依据"):
+        assert phrase in review_gate
+
+
+def test_review_gate_checks_test_behavior(review_gate):
+    tests = _line(review_gate, "- **测试**")
+    for phrase in ("新增行为有覆盖", "行为出错时能否失败", "等价重构后能否通过",
+                   "被测实现计算期望", "只查内部调用", "原文契约"):
+        assert phrase in tests
+
+
+def test_review_gate_limits_repeat_failures(review_gate):
+    for phrase in ("同一检查连续失败两次", "共同假设", "用反例验证并记录结果或限制",
+                   "第二轮后仍有 block",
+                   "停止实现", "不再审第三轮"):
+        assert phrase in review_gate
 
 
 def test_gates_cover_direct_edits_with_four_paths():
