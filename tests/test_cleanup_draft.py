@@ -1,5 +1,6 @@
 """在隔离仓库中走清理拟稿、历史回读和本地检查。"""
 import json
+import os
 import subprocess
 
 import pytest
@@ -129,13 +130,12 @@ def test_lint_requires_explicit_local_tool(repo, packet, config):
     missing = draft(repo, packet, data, ready=False, lint=True)
     assert "commitlint" in str(missing["gaps"])
     message = missing["message"]
-    path = "node_modules/.bin/commitlint"
-    write(repo, path, "#!/bin/sh\nexit 1\n")
+    path = "node_modules/@commitlint/cli/cli.js" if os.name == "nt" else "node_modules/.bin/commitlint"
+    write(repo, path, "#!/usr/bin/env node\nprocess.exit(1)\n")
     (repo / path).chmod(0o755)
     assert draft(repo, packet, data, ready=False, lint=True)["message"] == message
-    write(repo, path, f"""#!/bin/sh
-test "$(cat)" = '{message}'
-""")
+    write(repo, path, "#!/usr/bin/env node\n"
+          f"if(require('fs').readFileSync(0,'utf8').trim() !== {json.dumps(message)}) process.exit(1)")
     assert draft(repo, packet, data, ready=False)["message"] == message
     assert draft(repo, packet, data, lint=True)["message"] == message
 
@@ -180,3 +180,18 @@ def test_unreadable_package_preserves_message(repo, packet, link):
     result = draft(repo, packet, data, ready=False)
     assert "sensitive" not in str(result["gaps"])
     assert result["message"].startswith("refactor(cleanup): src")
+
+
+def test_commitlint_node_entry_without_posix_shim(repo, packet):
+    data = setup_draft(repo, packet)
+    write(repo, ".git/info/exclude", "/node_modules/\n")
+    write(repo, ".commitlintrc.json", "{}")
+    packet[1]["outside"] = [".commitlintrc.json"]
+    write(repo, "node_modules/.bin/commitlint.cmd", "@exit /b 1\n")
+    write(repo, "node_modules/@commitlint/cli/package.json", '{"bin":{"commitlint":"./cli.js"}}')
+    entry = "node_modules/@commitlint/cli/cli.js"
+    write(repo, entry, "process.exit(1)")
+    msg = draft(repo, packet, data, ready=False, lint=True)["message"]
+    write(repo, entry, f"if(require('fs').readFileSync(0,'utf8').trim() !== {json.dumps(msg)}) process.exit(1)")
+    assert draft(repo, packet, data, ready=False)["message"] == msg
+    assert draft(repo, packet, data, lint=True)["message"] == msg

@@ -56,7 +56,8 @@ def _unique_keys(pairs):
 
 
 def _known(value: str) -> bool:
-    return bool(value and value != "未存档")
+    visible = "".join(ch for ch in value if ch.isprintable()).strip()
+    return visible not in ("", "未存档")
 
 
 def _assess(row: _Check, required: bool) -> rc.ItemResult:
@@ -94,7 +95,9 @@ def _before_items(record: _Record) -> list[rc.ItemResult]:
         return [rc.ItemResult("改前", rc.STATUS_HINT, "声明未采用测试先行")]
     items = []
     count = len(before.failures)
-    if count != before.count or not count:
+    if before.count == count == 0:
+        return [rc.ItemResult("改前", rc.STATUS_HINT, "声明改前失败 0 项")]
+    if count != before.count:
         items.append(rc.ItemResult("改前", rc.STATUS_UNKNOWN,
                                    f"声明失败 {before.count} 项，明细 {count} 项，数量不符或失败未存档"))
     for row in before.failures:

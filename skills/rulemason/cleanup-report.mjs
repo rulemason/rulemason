@@ -1,6 +1,6 @@
 // 按当前仓库的提交树与最终差异输出清理证据，不写工作区、索引或进度文件。
 import { spawnSync } from "node:child_process";
-import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -478,7 +478,15 @@ function checkLint(message, enabled, gaps) {
     return;
   }
   const binary = join(process.cwd(), "node_modules", ".bin", "commitlint");
-  const result = spawnSync(binary, [], { input: message + "\n", timeout: 15000, maxBuffer: 1024 * 1024 });
+  // Windows 的 .cmd 需要命令解释器，直接用当前 Node 启动本地 CLI。
+  const entry = join(process.cwd(), "node_modules", "@commitlint", "cli", "cli.js");
+  const options = { input: message + "\n", timeout: 15000, maxBuffer: 1024 * 1024 };
+  const useNode = process.platform === "win32" || !existsSync(binary);
+  if (useNode && !existsSync(entry)) {
+    gaps.push("未找到本地 commitlint");
+    return;
+  }
+  const result = useNode ? spawnSync(process.execPath, [entry], options) : spawnSync(binary, [], options);
   if (result.error) gaps.push("本地 commitlint 无法运行 " + result.error.code);
   else if (result.status !== 0) gaps.push("commitlint 未通过，请按项目配置核对完整原文");
 }

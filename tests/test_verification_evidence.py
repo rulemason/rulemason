@@ -137,3 +137,19 @@ def test_missing_rerun_details(tmp_path, capsys, field):
     row = {"id": "one", "reason": "原结果错误", "rerun": "passed", "evidence": "1 passed"}
     del row[field]
     assert "未存档" in check(tmp_path, capsys, sample() | {"before": {"count": 1, "failures": [row]}}, 1)
+
+
+@pytest.mark.parametrize("field", ["scope", "evidence", "reason", "retry"])
+def test_invisible_content_is_missing(tmp_path, capsys, field):
+    data = sample()
+    data["checks"].append({"id": "more", "status": "not_run", "reason": "offline", "retry": "rerun"})
+    row = data if field == "scope" else data["checks"][int(field != "evidence")]
+    row[field] = " \u200b\x00\ufeff "
+    assert "未存档" in check(tmp_path, capsys, data, 1)
+
+
+def test_explicit_zero_before_failures(tmp_path, capsys):
+    data = sample() | {"before": {"count": 0, "failures": []}}
+    assert "改前失败 0 项" in check(tmp_path, capsys, data, 0)
+    data["before"]["count"] = 1
+    assert "未存档" in check(tmp_path, capsys, data, 1)
