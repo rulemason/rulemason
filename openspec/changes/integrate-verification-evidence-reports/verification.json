@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "scope": "integrate-verification-evidence-reports 本地工作区，含前两批变更",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    { "id": "tests", "status": "passed", "evidence": "uv run pytest 全量六组各 187 项通过，合计 1122 项，零跳过。另有 18 项离线评测通过。" },
+    { "id": "review", "status": "passed", "evidence": "独立审查首轮复现混合归档提示丢失，修复后第二轮六项通过。" },
+    { "id": "ruff", "status": "passed", "evidence": "uv run ruff check . 无发现" },
+    { "id": "spec", "status": "passed", "evidence": "openspec validate integrate-verification-evidence-reports --strict 通过" }
+  ],
+  "before": {
+    "count": 26,
+    "failures": [
+      { "id": "test_outcome[patch0-0-passed]", "reason": "缺少 outcome", "rerun": "passed", "evidence": "pytest 全量复跑通过" },
+      { "id": "test_outcome[patch1-1-no_changes]", "reason": "缺少 outcome", "rerun": "passed", "evidence": "pytest 全量复跑通过" },
+      { "id": "test_outcome[patch2-1-incomplete]", "reason": "缺少 outcome", "rerun": "passed", "evidence": "pytest 全量复跑通过" },
+      { "id": "test_outcome[patch3-1-incomplete]", "reason": "缺少 outcome", "rerun": "passed", "evidence": "pytest 全量复跑通过" },
+      { "id": "test_outcome[patch4-1-incomplete]", "reason": "缺少 outcome", "rerun": "passed", "evidence": "pytest 全量复跑通过" },
+      { "id": "test_outcome[patch5-1-incomplete]", "reason": "缺少 outcome", "rerun": "passed", "evidence": "pytest 全量复跑通过" },
+      { "id": "test_outcome[patch6-1-incomplete]", "reason": "缺少 outcome", "rerun": "passed", "evidence": "pytest 全量复跑通过" },
+      { "id": "test_outcome[patch7-1-failed]", "reason": "缺少 outcome", "rerun": "passed", "evidence": "pytest 全量复跑通过" },
+      { "id": "test_outcome[patch8-2-invalid]", "reason": "缺少 outcome", "rerun": "passed", "evidence": "pytest 全量复跑通过" },
+      { "id": "test_incomplete_counts", "reason": "缺少 outcome", "rerun": "passed", "evidence": "pytest 全量复跑通过" },
+      { "id": "test_failure_first_preserves_skips", "reason": "缺少 outcome", "rerun": "passed", "evidence": "pytest 全量复跑通过" },
+      { "id": "test_optional_skip_visible", "reason": "缺少 outcome", "rerun": "passed", "evidence": "pytest 全量复跑通过" },
+      { "id": "test_structured_overrides_headings[{-invalid]", "reason": "文字掩盖结构化记录问题", "rerun": "passed", "evidence": "pytest 全量复跑通过" },
+      { "id": "test_structured_overrides_headings[\\xff-invalid]", "reason": "文字掩盖结构化记录问题", "rerun": "passed", "evidence": "pytest 全量复跑通过" },
+      { "id": "test_structured_overrides_headings[{\"outcome\":\"passed\"}-invalid]", "reason": "文字掩盖结构化记录问题", "rerun": "passed", "evidence": "pytest 全量复跑通过" },
+      { "id": "test_structured_overrides_headings[body3-review]", "reason": "文字掩盖结构化记录问题", "rerun": "passed", "evidence": "pytest 全量复跑通过" },
+      { "id": "test_structured_overrides_headings[body4-tests]", "reason": "文字掩盖结构化记录问题", "rerun": "passed", "evidence": "pytest 全量复跑通过" },
+      { "id": "test_structured_overrides_headings[body5-tests]", "reason": "文字掩盖结构化记录问题", "rerun": "passed", "evidence": "pytest 全量复跑通过" },
+      { "id": "test_structured_overrides_headings[body6-no_changes]", "reason": "文字掩盖结构化记录问题", "rerun": "passed", "evidence": "pytest 全量复跑通过" },
+      { "id": "test_structured_overrides_headings[body7-failed]", "reason": "文字掩盖结构化记录问题", "rerun": "passed", "evidence": "pytest 全量复跑通过" },
+      { "id": "test_structured_overrides_headings[body8-incomplete]", "reason": "文字掩盖结构化记录问题", "rerun": "passed", "evidence": "pytest 全量复跑通过" },
+      { "id": "test_structured_complete_and_missing_markdown", "reason": "有完整结构化记录仍误报缺项", "rerun": "passed", "evidence": "pytest 全量复跑通过" },
+      { "id": "test_unsafe_record[symlink]", "reason": "不安全的记录未被识别", "rerun": "passed", "evidence": "pytest 全量复跑通过" },
+      { "id": "test_unsafe_record[directory]", "reason": "不安全的记录未被识别", "rerun": "passed", "evidence": "pytest 全量复跑通过" },
+      { "id": "test_legacy_counts", "reason": "全量数量未识别为测试记录", "rerun": "passed", "evidence": "pytest 全量复跑通过" },
+      { "id": "test_mixed_archive_keeps_legacy_limits", "reason": "同日异常隐藏旧记录核验局限", "rerun": "passed", "evidence": "pytest 全量复跑通过" }
+    ]
+  }
+}

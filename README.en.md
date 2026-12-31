@@ -362,6 +362,10 @@ Save the redacted example as `record.json`. Run `rulemason result-check --record
 
 Checks listed in `required` must pass with evidence. Give a `reason` for `failed`, `not_run`, `not_applicable` and `no_changes`. Include redacted `retry` instructions for `not_run`. Set `before` to null if tests did not precede the change. Otherwise list each initial cause, rerun status (`passed`, `failed` or `not_run`) and evidence. Exit 0 indicates consistent evidence, 1 means missing evidence, failure or no execution, and 2 indicates invalid input or duplicate IDs within a list.
 
+JSON adds `outcome` (`passed`, `failed`, `incomplete`, `no_changes` for an empty comparison, or `invalid`). Only `passed` exits 0. The `counts` field separates unverified passes and missing required checks, excluding pre-change reruns. The `retry` list includes skipped checks and reruns. Inspect it even on success for optional skips.
+
+For archive inspection, add `review` to both `required` and `checks` with the actual review evidence. Save the redacted **input** as `verification.json` beside the required `verification.md`. Both `tests` and `review` need evidence of passing. Malformed records and `--json` output used as input are flagged. Without this optional file, inspection only checks for mentions of review and tests. Findings leave the exit code and next step unchanged.
+
 `init` and `update` do not scan the whole repo or change the exit code of `check`. They do merge post-edit hooks for your selected tools so edits to `.md` / `.mdx` run `rulemason hook` automatically (CJK typography strict, prose hygiene hint by default). Existing hook entries are preserved, and malformed JSON is never overwritten. Add `--help` for the full scope and the exit codes: 0 is a pass (warnings allowed), 1 is a failure or an item that could not be judged, 2 is bad input.
 
 ![result-check flags a stock closing line and Chinese typography, then passes after the text is fixed](https://raw.githubusercontent.com/rulemason/rulemason/main/docs/assets/r8-result-check.gif)

@@ -21,9 +21,14 @@ def setup_draft(repo, packet, steps=1, step=1):
             "base": plan["base"], "scope": plan["scope"], "step": step, "deferred": [], "resolved": []}
 
 
-def draft(repo, packet, fields, *, ready=True, lint=False, scope="src"):
+def draft(repo, packet, fields, *, ready=True, lint=False, scope="src", bind=True, index=False):
     root, plan, runs = packet
     save_packet(root, plan, runs)
+    if bind and not (repo / "package.json").is_symlink():
+        probe = subprocess.run([NODE, str(SCRIPT), "snapshot", root], cwd=repo, check=True, capture_output=True)
+        for run in runs:
+            run["snapshot"] = json.loads(probe.stdout)
+        save_packet(root, plan, runs)
     write(root, "final/draft.json", json.dumps(fields))
 
     def state():
@@ -31,6 +36,8 @@ def draft(repo, packet, fields, *, ready=True, lint=False, scope="src"):
 
     before = state()
     args = [NODE, str(SCRIPT), "draft", scope, root]
+    if index:
+        args.append("--index")
     result = subprocess.run([*args, "--commitlint"] if lint else args, cwd=repo,
                             text=True, capture_output=True, timeout=25)
     assert state() == before
@@ -179,6 +186,7 @@ def test_unreadable_package_preserves_message(repo, packet, link):
         write(repo, "package.json", "sensitive content")
     result = draft(repo, packet, data, ready=False)
     assert "sensitive" not in str(result["gaps"])
+    assert "无法安全读取项目配置" in str(result["gaps"])
     assert result["message"].startswith("refactor(cleanup): src")
 
 

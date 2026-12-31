@@ -211,6 +211,8 @@ def _run_result_check(args: argparse.Namespace) -> int:
     if bool(args.requirements) == bool(args.preset):
         raise ValueError("result-check 须指定 --requirements 或 --preset 之一（不能同时、不能都缺）")
     report = _load_result_check_report(args)
+    if args.preset == "verification-evidence" and report.input_errors:
+        report = verification_evidence.VerificationReport(**vars(report))
     if args.json:
         print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
     elif args.preset == "verification-evidence":

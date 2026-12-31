@@ -370,6 +370,10 @@ rulemason update            # 刷新项目里的副本和入口：每个项目�
 
 `required` 列出必须实际通过的检查。`passed` 需要依据，`failed`、`not_run`、`not_applicable`、`no_changes` 需要 `reason`，未执行还要给出脱敏的补跑方式 `retry`。未采用测试先行时明确写 `"before":null`。采用时逐项记录首因、复跑状态（`passed`、`failed` 或 `not_run`）与依据。核验通过返回 0，缺证、失败或无实际执行返回 1，格式错误或同一清单内标识重复返回 2。
 
+JSON 的 `outcome` 区分核验通过 `passed`、失败 `failed`、不完整 `incomplete`、纯空比较 `no_changes` 和输入无效 `invalid`。只有第一种返回 0。`counts` 单列缺依据的通过声明和缺失的必需项，不重复计算改前复跑。`retry` 汇总未执行项的补跑方式。可选项未执行仍需检查原因和补跑方式。
+
+若要在归档巡检中复核，给上例的 `required` 和 `checks` 都加上 `review`，记录实际审查结果。把脱敏后的**原始输入**保存为变更目录里的 `verification.json`，另保留 `verification.md`。巡检要求 `tests` 和 `review` 都有通过依据。损坏记录会提示异常，不能用 `--json` 的输出替代原始输入。没有该文件时仅查文字是否写到审查和测试。巡检提示不改变退出码或下一步。
+
 `init` 和 `update` 本身不会全仓扫描你的文档，也不会改变 `check` 的退出码；但会为所选工具合并安装写后 Hook，在编辑 `.md` / `.mdx` 时即时调用 `rulemason hook`（中文排版 strict、文案卫生默认 hint 不阻断）。Hook 合并会保留你原有的配置，损坏 JSON 不强写覆盖。加 `--help` 可以看完整的范围和退出码：0 是通过（可以带提示），1 是未通过或无法判断，2 是输入有误。
 
 ![result-check 标出套话收尾和中文排版问题，改完文字后通过](https://raw.githubusercontent.com/rulemason/rulemason/main/docs/assets/r8-result-check.gif)
