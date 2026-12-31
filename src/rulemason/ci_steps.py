@@ -89,6 +89,11 @@ def _tokens(words: list[str]) -> tuple[str, ...]:
         words = words[1:]
     if words[:2] == ["uv", "run"]:
         words = words[2:]
+        # 只跳过不带值且不切换工作目录的执行选项，保留命令自身参数。
+        while words and words[0] in {"--frozen", "--locked", "--offline", "--no-sync", "--isolated"}:
+            words = words[1:]
+        if words[:1] == ["--"]:
+            words = words[1:]
     if words[:2] in (["python", "-m"], ["python3", "-m"]):
         words = words[2:]
     return tuple(words)
@@ -102,19 +107,26 @@ def _invocation(tokens: tuple[str, ...], cwd: str, state: State) -> Command:
 
 
 # 先找引号外的运算符，再去除参数的引号。否则 echo '&&' pytest 会虚构一个步骤。
-_SHELL = re.compile(r"""'(?:[^']*)'|"(?:[^"\\]|\\.)*"|\\.|(?P<op>&&|\|\||[;|&#])""")
+_SHELL = re.compile(r"""'[^']*'|"(?:[^"\\]|\\.)*"|\\.|\$\(|(?P<op>&&|\|\||[;|&#])|\s+|[^'"\\$;|&#\s]+|.""")
 
 
 def _segments(line: str):
     start = 0
+    boundary = True
     for token in _SHELL.finditer(line):
         op = token.group("op")
-        if not op:
+        raw = token.group()
+        if raw == "$(" or (raw.startswith('"') and "$(" in re.sub(r"\\.", "", raw)):
+            yield (), "substitution"
+            return
+        if not op or (op == "#" and not boundary):
+            boundary = raw.isspace()
             continue
         yield _tokens(shlex.split(line[start:token.start()])), op
         if op == "#":
             return
         start = token.end()
+        boundary = True
     yield _tokens(shlex.split(line[start:])), ""
 
 
@@ -134,6 +146,8 @@ def _commands(script: str, directory: str, state: State) -> list[Command]:
     active = state
     for line in script.replace("\\\n", " ").splitlines():
         for words, op in _segments(line):
+            if op == "substitution":
+                return [Command((), directory, min(state, State.UNKNOWN))]
             if not words:
                 continue
             if words[:1] == ("cd",) and len(words) == 2:

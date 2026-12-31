@@ -180,3 +180,17 @@ def test_untracked_old_side_outside_scope_is_not_a_source(repo):
     assert inspect(repo, "stats", "HEAD", "src")["files"] == [
         {"path": "src/tool", "status": "R", "from": "src-v2/tool", "sources": ["暂存"]},
     ]
+
+
+def test_unrelated_cleanup_records_preserve_disputed_candidates(repo):
+    commit(repo, "refactor(cleanup): src")
+    git(repo, "switch", "--orphan", "parallel")
+    write(repo, "src/lib/core", "b")
+    commit(repo, 'refactor(cleanup): src\n\nCleanup-Deferred: ["src/lib", "待查"]')
+    git(repo, "switch", "main")
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
+        "merge", "--allow-unrelated-histories", "--no-edit", "parallel")
+    rows = history(repo, "src")
+    assert rows["src/lib/core"]["status"] == "待确认"
+    assert len(rows["src/lib/core"]["records"]) == 2
+    assert rows["src/a b.py"]["status"] == "已完成"

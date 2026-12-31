@@ -126,3 +126,25 @@ def test_continued_chain_and_disabled_cd(tmp_path):
     assert "PR：未启用测试（命令表：pytest）" in result
     assert "PR：缺少前端 lint（命令表：cd web && pnpm run lint）" in result
     assert len(result) == 2
+
+
+@pytest.mark.parametrize("prefix", ["uv run --frozen", "uv run --locked --offline", "uv run --no-sync --"])
+def test_uv_execution_flags(tmp_path, prefix):
+    assert not inspect_ci(tmp_path, workflow("- run: " + ALL.replace("uv run", prefix)))
+
+
+@pytest.mark.parametrize("argument", ["issue#12", "${#files}", r"foo\ #bar"])
+def test_hash_inside_words_keeps_following_checks(tmp_path, argument):
+    assert not inspect_ci(tmp_path, workflow(f"- run: |\n    echo {argument} && {ALL}"))
+
+
+@pytest.mark.parametrize("command", ['echo "$(pytest)"', 'result=$(pytest)', 'echo $(echo ok && pytest)'])
+def test_substitution_is_inconclusive(tmp_path, command):
+    result = inspect_ci(tmp_path, workflow(f"- run: {command}\n- run: rulemason check"), "| 测试 | `pytest` |")
+    assert result == ["PR：无法确认测试（命令表：pytest）"]
+
+
+@pytest.mark.parametrize("command", ["echo '$(pytest)'", "echo ok # $(pytest)", r"echo \$(pytest)"])
+def test_literal_substitution_does_not_count(tmp_path, command):
+    steps = f"- run: |\n    {command}\n- run: rulemason check"
+    assert inspect_ci(tmp_path, workflow(steps), "| 测试 | `pytest` |") == ["PR：缺少测试（命令表：pytest）"]

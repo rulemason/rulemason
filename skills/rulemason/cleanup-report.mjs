@@ -2,13 +2,17 @@
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-function git(...args) {
+function runGit(args, allowed = [0]) {
   const result = spawnSync("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", ...args], {
     maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_NO_LAZY_FETCH: "1" },
   });
   if (result.error) throw result.error;
-  if (result.status !== 0) throw new Error(result.stderr.toString().trim() || "Git 取数失败");
-  return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(result.stdout);
+  if (!allowed.includes(result.status)) throw new Error(result.stderr.toString().trim() || "Git 取数失败");
+  return result;
+}
+
+function git(...args) {
+  return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(runGit(args).stdout);
 }
 
 function fields(...args) {
@@ -28,7 +32,8 @@ function covers(parent, path) {
 }
 
 function ancestor(a, b) {
-  return git("merge-base", "--all", a, b).trim().split("\n").includes(a);
+  // 没有共同祖先时也返回 1，不能据此让一条记录覆盖另一条。
+  return runGit(["merge-base", "--is-ancestor", a, b], [0, 1]).status === 0;
 }
 
 function deferred(body, target, tree) {
