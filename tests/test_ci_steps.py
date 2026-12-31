@@ -148,3 +148,12 @@ def test_substitution_is_inconclusive(tmp_path, command):
 def test_literal_substitution_does_not_count(tmp_path, command):
     steps = f"- run: |\n    {command}\n- run: rulemason check"
     assert inspect_ci(tmp_path, workflow(steps), "| 测试 | `pytest` |") == ["PR：缺少测试（命令表：pytest）"]
+
+
+def test_simple_substitution_is_specific_and_keeps_adjacent_commands(tmp_path):
+    steps = '- run: echo "$(pytest)" && uv run ruff check . && rulemason check'
+    table = TABLE + "| 前端 lint | `npm run lint` |"
+    result = inspect_ci(tmp_path, workflow(steps), table)
+    assert "PR：无法确认测试（命令表：uv run pytest）" in result
+    assert "PR：缺少前端 lint（命令表：npm run lint）" in result
+    assert len(result) == 2

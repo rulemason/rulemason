@@ -110,14 +110,24 @@ def _invocation(tokens: tuple[str, ...], cwd: str, state: State) -> Command:
 _SHELL = re.compile(r"""'[^']*'|"(?:[^"\\]|\\.)*"|\\.|\$\(|(?P<op>&&|\|\||[;|&#])|\s+|[^'"\\$;|&#\s]+|.""")
 
 
+def _substitution(line: str):
+    # 单个简单替换只影响内部调用。保留外部命令链，不能把读取版本号当成隐藏的测试。
+    match = re.search(r"\$\(([^();&|\n]+)\)", line)
+    if not match or line.count("$(") != 1:
+        yield (), "substitution"
+        return
+    yield _tokens(shlex.split(match[1])), "substitution"
+    yield from _segments(line[:match.start()] + "$unknown" + line[match.end():])
+
+
 def _segments(line: str):
     start = 0
     boundary = True
     for token in _SHELL.finditer(line):
         op = token.group("op")
         raw = token.group()
-        if raw == "$(" or (raw.startswith('"') and "$(" in re.sub(r"\\.", "", raw)):
-            yield (), "substitution"
+        if raw == "$(" or (raw.startswith('"') and "$(" in re.sub(r"\\.", " ", raw)):
+            yield from _substitution(line[start:])
             return
         if not op or (op == "#" and not boundary):
             boundary = raw.isspace()
@@ -147,7 +157,8 @@ def _commands(script: str, directory: str, state: State) -> list[Command]:
     for line in script.replace("\\\n", " ").splitlines():
         for words, op in _segments(line):
             if op == "substitution":
-                return [Command((), directory, min(state, State.UNKNOWN))]
+                result.append(_invocation(words, directory, min(active, State.UNKNOWN)))
+                continue
             if not words:
                 continue
             if words[:1] == ("cd",) and len(words) == 2:
