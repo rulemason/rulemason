@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -95,11 +96,11 @@ def _before_items(record: _Record) -> list[rc.ItemResult]:
         return [rc.ItemResult("改前", rc.STATUS_HINT, "声明未采用测试先行")]
     items = []
     count = len(before.failures)
-    if before.count == count == 0:
-        return [rc.ItemResult("改前", rc.STATUS_HINT, "声明改前失败 0 项")]
     if count != before.count:
         items.append(rc.ItemResult("改前", rc.STATUS_UNKNOWN,
                                    f"声明失败 {before.count} 项，明细 {count} 项，数量不符或失败未存档"))
+    else:
+        items.append(rc.ItemResult("改前", rc.STATUS_HINT, f"声明改前失败 {count} 项"))
     for row in before.failures:
         summary = f"首因 {row.reason or '未存档'}，复跑 {_LABELS.get(row.rerun, '未存档')}"
         ok = _known(row.reason) and row.rerun == "passed" and _known(row.evidence)
@@ -111,7 +112,38 @@ def _before_items(record: _Record) -> list[rc.ItemResult]:
     return items
 
 
-def load_evidence(path: Path) -> rc.CheckReport:
+@dataclass
+class VerificationReport(rc.CheckReport):
+    outcome: str = "invalid"
+    counts: dict[str, int] = field(default_factory=dict)
+    retry: list[dict[str, str]] = field(default_factory=list)
+
+    def to_dict(self) -> dict:
+        return super().to_dict() | {"outcome": self.outcome, "counts": self.counts, "retry": self.retry}
+
+
+def _outcome(record: _Record, items: list[rc.ItemResult], missing: set[str],
+             before: list[rc.ItemResult]) -> str:
+    if any(item.status == rc.STATUS_FAIL for item in items):
+        return "failed"
+    if all(item.status in (rc.STATUS_PASS, rc.STATUS_HINT) for item in items):
+        return "passed"
+    if (record.checks and not missing and _known(record.scope)
+            and all(row.status == "no_changes" and _known(row.reason) for row in record.checks)
+            and all(item.status in (rc.STATUS_PASS, rc.STATUS_HINT) for item in before)):
+        return "no_changes"
+    return "incomplete"
+
+
+def _retry_steps(record: _Record) -> list[dict[str, str]]:
+    checks = (row for row in record.checks if row.status == "not_run")
+    failures = record.before.failures if record.before else []
+    reruns = (row for row in failures if row.rerun == "not_run")
+    return [{"source": source, "id": row.id, "retry": row.retry if _known(row.retry) else "未存档"}
+            for source, rows in (("checks", checks), ("before", reruns)) for row in rows]
+
+
+def _read_record(path: Path) -> _Record:
     try:
         record = _Record.model_validate(json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_keys))
     except RecursionError as exc:
@@ -123,17 +155,31 @@ def load_evidence(path: Path) -> rc.CheckReport:
     for group in (record.required, ids, failures):
         if len(group) != len(set(group)):
             raise ValueError("同一清单内的标识重复")
+    return record
+
+
+def load_evidence(path: Path) -> VerificationReport:
+    record = _read_record(path)
     required = set(record.required)
+    missing = required.difference(row.id for row in record.checks)
     items = [_assess(row, row.id in required) for row in record.checks]
-    items.extend(rc.ItemResult(name, rc.STATUS_UNKNOWN, "必需检查未存档") for name in sorted(required.difference(ids)))
+    counts = dict.fromkeys(_LABELS, 0)
+    counts.update(unverified=0, missing=len(missing))
+    for row, item in zip(record.checks, items, strict=True):
+        unverified = row.status == "passed" and item.status != rc.STATUS_PASS
+        counts["unverified" if unverified else row.status] += 1
+    items.extend(rc.ItemResult(name, rc.STATUS_UNKNOWN, "必需检查未存档") for name in sorted(missing))
     if not _known(record.scope):
         items.append(rc.ItemResult("范围", rc.STATUS_UNKNOWN, "检查范围未存档"))
     if not any(row.status in ("passed", "failed") for row in record.checks):
         items.append(rc.ItemResult("执行", rc.STATUS_UNKNOWN, "无实际执行记录"))
-    items.extend(_before_items(record))
-    ok = all(item.status in (rc.STATUS_PASS, rc.STATUS_HINT) for item in items)
-    return rc.CheckReport(rc.SCHEMA, ok, rc.EXIT_OK if ok else rc.EXIT_NOT_PASS,
-                          items, scope=record.scope, limits=_LIMITS)
+    before = _before_items(record)
+    items.extend(before)
+    outcome = _outcome(record, items, missing, before)
+    ok = outcome == "passed"
+    return VerificationReport(rc.SCHEMA, ok, rc.EXIT_OK if ok else rc.EXIT_NOT_PASS,
+                              items, scope=record.scope, limits=_LIMITS,
+                              outcome=outcome, counts=counts, retry=_retry_steps(record))
 
 
 def _literal(value: str) -> str:
@@ -142,13 +188,20 @@ def _literal(value: str) -> str:
     return "    " + "".join(ch if ch.isprintable() else ascii(ch)[1:-1] for ch in text)
 
 
-def render_markdown(report: rc.CheckReport) -> str:
+def render_markdown(report: VerificationReport) -> str:
     lines = ["## 可观察期望", "", _literal(report.scope or "范围未存档"), "", "## 验证走查", ""]
+    lines.extend([f"核验结论 `{report.outcome}`", ""])
+    if report.counts:
+        names = _LABELS | {"unverified": "通过缺证", "missing": "必需项缺失"}
+        lines.extend(["本次检查" + "，".join(f"{name} {report.counts[key]}" for key, name in names.items()), ""])
     gaps = list(report.input_errors)
-    for item in report.items:
+    for item in sorted(report.items, key=lambda item: item.status != rc.STATUS_FAIL):
         lines.append(_literal(" ".join([item.id, item.status, item.explanation, item.evidence or ""])))
         if item.status not in (rc.STATUS_PASS, rc.STATUS_HINT):
             gaps.append(item.id + " " + item.explanation)
+    if report.retry:
+        lines.extend(["", "### 补跑方式", ""])
+        lines.extend(_literal(f"{row['source']}/{row['id']} {row['retry']}") for row in report.retry)
     lines.extend(["", "## 差距与待决", "", *map(_literal, gaps), "",
                   "记录核验通过。" if report.overall_pass else "记录核验未通过。", report.limits])
     return "\n".join(lines)

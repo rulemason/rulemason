@@ -4,15 +4,17 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from string import Template
 from typing import NamedTuple
 
-from rulemason import __version__, ci_steps
+from rulemason import __version__, ci_steps, verification_evidence
 from rulemason import judge as engine
 from rulemason.judge.judge import api_key
+from rulemason.result_check import STATUS_PASS
 from rulemason.shared import (
     AGENTS_SKILL_TOOLS,
     CHECKPOINTS_OFF,
@@ -81,10 +83,12 @@ MIN_ARCHIVED = 3                                            # 判断层至少要
 JUDGE_SCOPE = "判断审 OpenSpec 方案、界面文案与直接改动的说明"
 ARCHIVE_NAME = re.compile(r"^(\d{4}-\d{2}-\d{2})-")       # openspec archive 生成的归档目录名：日期前缀
 TASK_BOX = re.compile(r"^\s*-\s+\[([^\]]*)\]", re.M)       # tasks.md 的勾选框；框内去掉空白后是 x 或 X 才算完成
+GATE_LABEL = "最近归档的检查点记录"
+LEGACY_NOTE = "无结构化记录的归档仅核对文字，不能证明实际执行"
 GATE_RECORDS = (                                           # 完成汇报里要写到的两项：(名称, 匹配)
     # 英文按 ASCII 词边界：preview、latest 不算；紧贴汉字的「独立review」「单元test」要算（默认 Unicode 边界把汉字当字母）
     ("审查", re.compile(r"审查|\breview", re.I | re.A)),
-    ("测试", re.compile(r"测试|\btest|pytest", re.I | re.A)),
+    ("测试", re.compile(r"测试|\btest|pytest|全量[ \t]+[1-9][0-9]*[ \t]*项通过[，,][ \t]*无跳过", re.I | re.A)),
 )
 LOCKFILES = (("uv", "uv.lock"), ("pip", "requirements.txt"), ("pnpm", "pnpm-lock.yaml"), ("npm", "package-lock.json"))
 SKILL_ENTRIES = (f".claude/skills/{NAME}", f".agents/skills/{NAME}")
@@ -313,22 +317,61 @@ def dated_archives(root: Path, since: str | None) -> list[tuple[str, Path]]:
     return dated
 
 
-def gate_records(dated: list[tuple[str, Path]]) -> list[str]:
-    """dated（见 dated_archives）里日期最新的那一天归档的每个 change：没有 verification.md，或没写到审查、测试时各给一条。"""
+def _regular_record(path: Path) -> bool:
+    try:
+        mode = path.lstat().st_mode
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISREG(mode):
+        raise ValueError("记录不是普通文件")
+    return True
+
+
+def _structured_gates(path: Path) -> list[str] | None:
+    try:
+        if not _regular_record(path):
+            return None
+        report = verification_evidence.load_evidence(path)
+    except (ValueError, OSError):
+        return ["verification.json 无效（invalid）"]
+    problems = []
+    if not report.overall_pass:
+        problems.append(f"verification.json 核验未通过（{report.outcome}）")
+    passed = {row.id for row in report.items if row.status == STATUS_PASS}
+    missing = [name for name in ("tests", "review") if name not in passed]
+    if missing:
+        problems.append("verification.json 缺少通过依据 " + "、".join(missing))
+    return problems
+
+
+def _gate_problems(change: Path, notes: dict[str, str] | None) -> list[str]:
+    if change.is_symlink() or change.parent.is_symlink():
+        return ["归档目录为链接，未读取"]
+    record = _structured_gates(change / "verification.json")
+    problems = [] if record is None else record
+    report = change / "verification.md"
+    try:
+        if not _regular_record(report):
+            return [*problems, "没有 verification.md"]
+        text = report.read_text(encoding="utf-8")
+    except (ValueError, OSError):
+        return [*problems, "verification.md 无法读取"]
+    if record is None:
+        if notes is not None:
+            notes[GATE_LABEL] = LEGACY_NOTE
+        missing = [name for name, pattern in GATE_RECORDS if not pattern.search(text)]
+        if missing:
+            problems.append(f"verification.md 没有写到{'、'.join(missing)}")
+    return problems
+
+
+def gate_records(dated: list[tuple[str, Path]], notes: dict[str, str] | None = None) -> list[str]:
+    """只复核最近一天的归档。原始记录损坏时不退回文字判断。"""
     if not dated:
         return []
     latest = max(day for day, _ in dated)
-    problems = []
-    for change in sorted(p for day, p in dated if day == latest):
-        report = change / "verification.md"
-        if not report.is_file():
-            problems.append(f"{change.name}：没有 verification.md")
-            continue
-        text = report.read_text(encoding="utf-8")
-        missing = [name for name, pattern in GATE_RECORDS if not pattern.search(text)]
-        if missing:
-            problems.append(f"{change.name}：verification.md 没有写到{'、'.join(missing)}")
-    return problems
+    changes = sorted(p for day, p in dated if day == latest)
+    return [f"{change.name}：{problem}" for change in changes for problem in _gate_problems(change, notes)]
 
 
 def tasks_finished(text: str) -> bool:
@@ -1236,11 +1279,10 @@ def audit(root: Path, files: list[str], sel: Selection, behind: list[str], since
     report.findings.append(("判断引擎副本", engine_copies(root, files)))
     report.findings.append(("与通用规则重复的项目规则", duplicate_rules(root)))
     report.findings.append(("项目词表中已在通用词表的词", lexicon_overlap(root)))
-    gates = "最近归档的检查点记录"
     dated = dated_archives(root, since)
-    report.findings.append((gates, gate_records(dated) + unarchived_finished(root)))
+    report.findings.append((GATE_LABEL, gate_records(dated, report.notes) + unarchived_finished(root)))
     if since and not dated and dated_archives(root, None):
-        report.notes[gates] = "接入后尚未归档，无记录可查"            # 走到这里说明有归档，但都在接入当天或之前
+        report.notes[GATE_LABEL] = "接入后尚未归档，无记录可查"            # 走到这里说明有归档，但都在接入当天或之前
     report.findings.append(("主规格写法", spec_writing(root, files)))
     report.findings.append(("lint 脚本为占位", lint_placeholders(root, files)))
     ci_gates = "CI 缺少的检查"
@@ -1341,7 +1383,10 @@ def render(root: Path, report: Report, nxt: Next) -> str:
         lines += [f"  - {m}" for m in missing]
     lines += ["", "## 巡检"]
     for name, items in report.findings:
-        lines.append(f"- {name}：{'' if items else report.notes.get(name, '一致')}")
+        summary = "" if items else report.notes.get(name, "一致")
+        if name == GATE_LABEL and report.notes.get(name) == LEGACY_NOTE:
+            summary = LEGACY_NOTE if items else f"一致（{LEGACY_NOTE}）"
+        lines.append(f"- {name}：{summary}")
         lines += [f"  - {i}" for i in items]
     return "\n".join(lines)
 

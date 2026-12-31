@@ -1,4 +1,5 @@
 // 按当前仓库的提交树与最终差异输出清理证据，不写工作区、索引或进度文件。
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
@@ -288,6 +289,9 @@ function checkIds(ids) {
 function loadPlan(root) {
   const plan = readEvidence(root, "baseline/plan.json");
   checkIds(plan.required);
+  if (plan.finalRequired === undefined) plan.finalRequired = plan.required;
+  checkIds(plan.finalRequired);
+  if (plan.finalRequired.some(id => !plan.required.includes(id))) throw new Error("最终清单超出计划");
   if (!cleanLine(plan.base) || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(plan.base)
       || !cleanLine(plan.scope) || !valid(plan.scope) || !plan.required.length
       || !Array.isArray(plan.runs) || !plan.runs.length) throw new Error("计划缺少有效起点、范围或清单");
@@ -300,67 +304,237 @@ function loadPlan(root) {
   return plan;
 }
 
-function loadRun(root, plan, { file, command }, gaps) {
+function loadRun(root, plan, { file, command }, gaps, requireFinal, snapshots) {
   let run;
   try {
     run = readEvidence(root, file);
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
-    gaps.push(file + " 未存档");
+    if (requireFinal || !file.startsWith("final/")) gaps.push(file + " 未存档");
     return [];
   }
   if (run.base !== plan.base || run.scope !== plan.scope || run.command !== command
       || !Array.isArray(run.checks)) throw new Error(file + " 与计划不符");
+  snapshots.set(file, run.snapshot);
   if (!run.checks.length) gaps.push(file + " 无检查记录");
   checkIds(run.checks.map(row => row.id));
   return run.checks.map(({ id, status, evidence, reason, retry }) => {
     if (!["passed", "failed", "not_run"].includes(status)) throw new Error(file + " 检查状态无效");
     const verified = status === "not_run" ? present(reason) && present(retry)
       : present(evidence) && (status !== "failed" || present(reason));
-    if (!verified) gaps.push(file + " " + id + " 依据未存档");
     return { id, file, command, status, evidence, reason, retry, verified };
   });
 }
 
 function summarizeRuns(group, items, incomplete) {
   const rows = items.filter(row => row.id.startsWith(group + ":"));
-  const unavailable = incomplete || !rows.length;
+  const unavailable = incomplete || !rows.length || rows.some(row => !row.verified);
   const counts = { planned: rows.length, executed: unavailable ? null : rows.length,
     repeats: unavailable ? null : rows.reduce((n, row) => n + row.executions - 1, 0) };
   if (group === "mutation") {
-    counts.captured = unavailable ? null : rows.filter(row => row.passed).length;
+    counts.captured = unavailable ? null : rows.filter(row => !row.sources.some(source => source.status === "failed")).length;
     counts.missed = unavailable ? null : rows.length - counts.captured;
   }
   return counts;
 }
 
-function evidence(head, root, plan = loadPlan(root)) {
+function summarizeAcceptance(items, requireFinal, gaps, incomplete) {
+  const final = items.filter(row => row.finalStatus !== "exempt");
+  const missing = final.filter(row => row.finalStatus !== "passed");
+  if (requireFinal) {
+    for (const row of missing) gaps.push(row.id + " 最终验证未通过 " + row.finalStatus);
+  }
+  const runs = items.flatMap(row => row.sources);
+  const known = value => incomplete ? null : value;
+  return {
+    phase: requireFinal ? "final" : "step",
+    planned: items.length, covered: known(items.filter(row => row.covered).length),
+    executions: known(runs.filter(row => row.status !== "not_run").length),
+    required: final.length, passed: known(final.length - missing.length),
+    outstanding: known(missing.map(row => row.id)),
+    historicalFailures: known(runs.filter(row => row.status === "failed").length),
+  };
+}
+
+function finalStatus(sources, required) {
+  if (!required) return "exempt";
+  const latest = sources.findLast(row => row.file.startsWith("final/"));
+  if (!latest) return "missing";
+  return latest.verified ? latest.status : "unverified";
+}
+
+function evidence(head, root, plan = loadPlan(root), requireFinal = true, target = "worktree") {
   const stats = statistics(head, plan.base, [plan.scope], []);
   const gaps = [];
   if (stats.base !== plan.base) throw new Error("起点必须是提交对象全号");
+  const snapshots = new Map();
   const byId = new Map(plan.required.map(id => [id, []]));
   for (const entry of plan.runs) {
-    for (const row of loadRun(root, plan, entry, gaps)) {
+    for (const row of loadRun(root, plan, entry, gaps, requireFinal, snapshots)) {
       if (byId.has(row.id)) byId.get(row.id).push(row);
       else gaps.push(row.file + " 计划外标识 " + row.id);
     }
   }
 
   // 缺证影响计数可信度。已证实的失败仍是一次执行，单独影响结论。
+  const incomplete = gaps.length > 0;
+  const finalIds = new Set(plan.finalRequired);
   const items = [];
   for (const [id, sources] of byId) {
     const actual = sources.filter(row => row.status !== "not_run");
-    if (!actual.length) gaps.push(id + " 未执行或未存档");
+    const covered = requireFinal ? actual.length > 0 : actual.some(row => !row.file.startsWith("final/"));
+    if (!covered) gaps.push(id + " 未执行或未存档");
+    const missing = sources.filter(row => !row.verified);
+    for (const row of missing) gaps.push(row.file + " " + id + " 依据未存档");
     const states = new Set(actual.map(row => row.status));
-    items.push({ id, sources, executions: actual.length, conflict: states.size > 1,
-      passed: states.size === 1 && states.has("passed") && actual.every(row => row.verified) });
+    const status = finalStatus(sources, finalIds.has(id));
+    items.push({ id, sources, covered, executions: actual.length, conflict: states.size > 1,
+      verified: !missing.length && covered,
+      finalStatus: status,
+      passed: covered && !incomplete && states.size === 1 && states.has("passed") && !missing.length
+        && (!requireFinal || status === "exempt" || status === "passed") });
   }
-  const counts = Object.fromEntries(groups.map(group => [group, summarizeRuns(group, items, gaps.length > 0)]));
+  const counts = Object.fromEntries(groups.map(group => [group, summarizeRuns(group, items, incomplete)]));
   for (const item of items) {
     if (item.conflict) gaps.push(item.id + " 复跑结果冲突");
     else if (item.sources.some(row => row.status === "failed")) gaps.push(item.id + " 失败");
   }
-  return { complete: !gaps.length, gaps, counts, items, stats };
+  const acceptance = summarizeAcceptance(items, requireFinal, gaps, incomplete);
+  const binding = bindingReport(plan, items, snapshots, requireFinal, target);
+  return { complete: !gaps.length, gaps, counts, items, stats, acceptance, binding };
+}
+
+// 按 Git 的普通文件对象格式计算标识，不调用过滤器，不往对象库写内容。
+function regularFile(path) {
+  let stat;
+  try {
+    const parts = path.split("/");
+    for (let i = 1; i <= parts.length; i++) {
+      stat = lstatSync(parts.slice(0, i).join("/"));
+      if (stat.isSymbolicLink()) throw new Error("范围含链接");
+    }
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+  if (!stat.isFile()) throw new Error("仅支持普通文件");
+  return stat;
+}
+
+function worktreeEntry(path, algorithm) {
+  const stat = regularFile(path);
+  if (!stat) return null;
+  const data = readFileSync(path);
+  const oid = createHash(algorithm).update("blob " + data.length + "\0").update(data).digest("hex");
+  return { path, mode: stat.mode & 0o100 ? "100755" : "100644", oid };
+}
+
+function changedPaths(before, after) {
+  const keys = new Set([...before.keys(), ...after.keys()]);
+  return [...keys].filter(path => {
+    const a = before.get(path);
+    const b = after.get(path);
+    return !a || !b || a.mode !== b.mode || a.oid !== b.oid;
+  }).sort();
+}
+
+function collectSnapshot(plan) {
+  const outside = plan.outside === undefined ? [] : plan.outside;
+  if (!Array.isArray(outside) || !outside.every(path => cleanLine(path) && valid(path)
+      && !covers(plan.scope, path))) throw new Error("范围外清单无效");
+  const selected = path => covers(plan.scope, path) || outside.includes(path);
+  const index = new Map();
+  for (const line of fields("ls-files", "--stage", "-z")) {
+    const split = line.indexOf("\t");
+    const path = line.slice(split + 1);
+    if (!selected(path)) continue;
+    const [mode, oid, stage] = line.slice(0, split).split(" ");
+    if (stage !== "0" || !["100644", "100755"].includes(mode)) throw new Error("索引含冲突或不支持的类型");
+    index.set(path, { path, mode, oid });
+  }
+  const others = fields("ls-files", "--others", "--exclude-standard", "-z").filter(selected);
+  const worktree = new Map();
+  const algorithm = git("rev-parse", "--show-object-format").trim();
+  for (const path of [...new Set([...index.keys(), ...others])].sort()) {
+    if (!valid(path)) throw new Error("无法核对文件路径");
+    const entry = worktreeEntry(path, algorithm);
+    if (entry) worktree.set(path, entry);
+  }
+  for (const path of outside) {
+    if (!worktree.has(path) && regularFile(path)) throw new Error("范围外文件被忽略或无法核对");
+  }
+  const dependencies = plan.dependencies === undefined ? {} : plan.dependencies;
+  if (!dependencies || typeof dependencies !== "object" || Array.isArray(dependencies)) {
+    throw new Error("依赖表无效");
+  }
+  for (const [id, paths] of Object.entries(dependencies)) {
+    if (!plan.required.includes(id) || !Array.isArray(paths) || !paths.length
+        || !paths.every(path => worktree.has(path))) throw new Error("依赖项必须是验证范围内的现有文件");
+  }
+  const snapshot = { schema: 1, base: plan.base, scope: plan.scope, outside, dependencies,
+    files: [...worktree.values()] };
+  // 空文件仅登记添加意图时，索引对象与内容摘要相同，但提交树中没有文件。
+  const differences = new Set(changedPaths(index, worktree));
+  for (const path of fields("diff", "--no-ext-diff", "--no-textconv", "--no-renames",
+    "--ita-invisible-in-index", "--name-only", "-z", "--")) {
+    if (selected(path)) differences.add(path);
+  }
+  return { snapshot, worktree, indexDiff: [...differences].sort() };
+}
+
+function compareBinding(previous, current) {
+  const { snapshot, worktree } = current;
+  if (!previous || previous.schema !== 1 || previous.base !== snapshot.base
+      || previous.scope !== snapshot.scope || !Array.isArray(previous.files)
+      || JSON.stringify(previous.outside) !== JSON.stringify(snapshot.outside)
+      || JSON.stringify(previous.dependencies) !== JSON.stringify(snapshot.dependencies)) {
+    return { reason: "范围、依赖不符或缺少验证时摘要" };
+  }
+  const files = new Map();
+  for (const entry of previous.files) {
+    if (!valid(entry?.path) || files.has(entry.path) || !["100644", "100755"].includes(entry.mode)
+        || !cleanLine(entry.oid) || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(entry.oid)) {
+      return { reason: "文件摘要无效" };
+    }
+    files.set(entry.path, entry);
+  }
+  const changed = changedPaths(files, worktree);
+  const structural = changed.some(path => !files.has(path) || !worktree.has(path));
+  return { changed, structural };
+}
+
+function bindingReport(plan, items, snapshots, final, target) {
+  const gaps = [];
+  const rerun = [];
+  const changed = new Set();
+  let current;
+  try {
+    current = collectSnapshot(plan);
+  } catch {
+    return { target, valid: false, gaps: ["无法安全核对范围、依赖或文件类型，需完整补验"],
+      rerun: plan.required, changed: null, indexDiff: null };
+  }
+  const comparisons = new Map();
+  for (const item of items) {
+    // 同一最终记录集中的部分复跑只更新该次实际验证的标识。
+    const row = item.sources.findLast(source => {
+      const isFinal = source.file.startsWith("final/");
+      if (!final) return !isFinal && source.status !== "not_run";
+      return item.finalStatus === "exempt" ? source.status !== "not_run" : isFinal;
+    });
+    const file = row?.file;
+    if (!comparisons.has(file)) comparisons.set(file, compareBinding(snapshots.get(file), current));
+    const result = comparisons.get(file);
+    const paths = current.snapshot.dependencies[item.id];
+    const affected = (result.changed || []).filter(path => result.structural || !paths || paths.includes(path));
+    if (result.reason || affected.length || !row?.verified || row.status !== "passed") {
+      rerun.push(item.id);
+      gaps.push(item.id + " " + (result.reason || (affected.length ? "文件变化" : "未有效通过")));
+      for (const path of affected) changed.add(path);
+    }
+  }
+  if (target === "index" && current.indexDiff.length) gaps.push("暂存区与工作区不一致，请核对后重新验证");
+  return { target, valid: !gaps.length, gaps, rerun, changed: [...changed].sort(), indexDiff: current.indexDiff };
 }
 
 function pendingPaths(head, plan, gaps) {
@@ -466,13 +640,14 @@ function hasLint() {
   return Object.hasOwn(pkg, "commitlint");
 }
 
-function checkLint(message, enabled, gaps) {
+function checkLint(message, enabled, gaps, canRun) {
   try {
     if (!hasLint() && !enabled) return;
   } catch {
     gaps.push("无法安全读取项目配置，未执行 commitlint");
     return;
   }
+  if (!canRun) return;
   if (!enabled) {
     gaps.push("项目配置了 commitlint，确认信任后显式使用 --commitlint");
     return;
@@ -491,10 +666,12 @@ function checkLint(message, enabled, gaps) {
   else if (result.status !== 0) gaps.push("commitlint 未通过，请按项目配置核对完整原文");
 }
 
-function draft(head, scope, root, lint) {
+function draft(head, scope, root, flags) {
   const plan = loadPlan(root);
   const request = readEvidence(root, "final/draft.json");
-  const report = evidence(head, root, plan);
+  const target = flags.includes("--index") ? "index" : "worktree";
+  const report = evidence(head, root, plan, request.step === plan.steps, target);
+  const { binding } = report;
   const gaps = [...report.gaps];
   const width = plan.width ?? 100;
   if (!Number.isSafeInteger(width) || width < 1) gaps.push("行宽无效");
@@ -506,7 +683,7 @@ function draft(head, scope, root, lint) {
   }
   checkStage(head, plan, request, gaps);
   const paths = pendingPaths(head, plan, gaps);
-  const blocked = { ready: false, message: null, outside: paths.outside, gaps, report };
+  const blocked = { ready: false, message: null, outside: paths.outside, gaps, report, binding };
   if (gaps.length) return blocked;
   const pairs = draftDeferrals(head, request, paths, report.stats.files, gaps);
   if (gaps.length) return blocked;
@@ -515,7 +692,11 @@ function draft(head, scope, root, lint) {
   const expected = request.step === plan.steps ? pairs : [];
   if (JSON.stringify(deferred(message, scope, tree)) !== JSON.stringify(expected)) gaps.push("暂缓记录回读不符");
   if (message.split("\n").some(line => line.length > width)) gaps.push("单行超限，保留原文");
-  checkLint(message, lint, gaps);
+  checkLint(message, flags.includes("--commitlint"), gaps, binding.valid);
+  if (!binding.valid) {
+    gaps.push(...binding.gaps);
+    return { ...blocked, message: binding.changed === null ? message : null };
+  }
   return { ...blocked, ready: !gaps.length, message };
 }
 
@@ -523,8 +704,15 @@ function main([mode, ...args]) {
   if (git("rev-parse", "--show-prefix") !== "\n") throw new Error("请在仓库根运行");
   const head = git("rev-parse", "--verify", "HEAD").trim();
   if (mode === "evidence" && args.length === 1) return evidence(head, evidenceRoot(args[0]));
-  if (mode === "draft" && (args.length === 2 || (args.length === 3 && args[2] === "--commitlint"))) {
-    return draft(head, args[0], evidenceRoot(args[1]), args.length === 3);
+  if (mode === "snapshot" && args.length === 1) {
+    const plan = loadPlan(evidenceRoot(args[0]));
+    if (!ancestor(plan.base, head)) throw new Error("起点不是祖先");
+    return collectSnapshot(plan).snapshot;
+  }
+  if (mode === "draft" && args.length >= 2) {
+    const flags = args.slice(2);
+    if (!flags.every(flag => ["--index", "--commitlint"].includes(flag))) throw new Error("未知拟稿选项");
+    return draft(head, args[0], evidenceRoot(args[1]), flags);
   }
   const ref = mode === "stats" ? args.shift() : null;
   const marker = args.indexOf("--complexity");
@@ -532,7 +720,7 @@ function main([mode, ...args]) {
   if (!args.length || !args.every(path => path === "." || valid(path))) throw new Error("需要仓库相对路径");
   if (mode === "history" && marker < 0) return history(head, args);
   if (mode === "stats" && ref) return statistics(head, ref, args, metrics);
-  throw new Error("用法：draft <范围> <证据目录> [--commitlint]、evidence <证据目录>、history <路径...> 或 stats <基线提交> <路径...> [--complexity <已有报告参数>]");
+  throw new Error("用法：snapshot <证据目录>、draft <范围> <证据目录> [--index] [--commitlint]、evidence <证据目录>、history <路径...> 或 stats <基线提交> <路径...> [--complexity <已有报告参数>]");
 }
 
 try {
