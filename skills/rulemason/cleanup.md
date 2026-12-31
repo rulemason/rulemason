@@ -27,7 +27,7 @@
 
 **诊断**分三层，每个模块都要有。只读代理同时最多 5 个；没有子代理就串行。不把诊断或进度写入 `.rulemason/` 或仓库里的新文件。
 
-- 硬指标：读 ruff 与 ESLint 的「接入前遗留」条目。按生产清单统计超标函数，空清单不调用工具。Python 先用 `ruff check --isolated --show-files -- <文件清单>` 逐项核对路径，再对同一清单运行 `ruff check --isolated --ignore-noqa --select C901,E902 --config 'lint.mccabe.max-complexity=10' --output-format json -- <文件清单>`，只计 C901。前端用下文「复杂度探针」以 15 为阈值。严格大于才计数。核对退出码、标准错误与 JSON，工具缺失、退出码非 0 或 1、读取失败（含 E902）、解析失败或遗漏的范围记未测。只有清单全部测完且无超标才能确认零超标。
+- 硬指标：读 ruff 与 ESLint 的「接入前遗留」条目。按语言分别取生产清单统计超标函数，空清单不调用工具。Python 只传 Python 生产文件，先用 `ruff check --isolated --show-files -- <文件清单>` 按仓库相对路径逐项核对，再对同一清单运行 `ruff check --isolated --ignore-noqa --select C901,E902 --config 'lint.mccabe.max-complexity=10' --output-format json -- <文件清单>`，只计 C901。前端用下文「复杂度探针」以 15 为阈值。严格大于才计数。核对退出码、标准错误与 JSON，工具缺失、退出码非 0 或 1、读取失败（含 E902）、解析失败或遗漏的范围记未测。只有清单全部测完且无超标才能确认零超标。
 - 机械软指标：在项目根跑一次 `ruff check --select ARG,ERA,BLE,S110,T201 --output-format json`，按文件归到模块后再按模块拆开计数（`--statistics` 没有路径，拆不开）。只加临时参数，不改项目的 lint 配置。查重复只传同一范围内的生产文件清单（逐个引用，路径以 `./` 开头，空清单跳过）：有 Node 时 `npx --yes jscpd@5.4.2 --min-lines 5 --min-tokens 50 --reporters json --output <仓库外临时目录> <文件清单>`，用完删掉；没有 Node 时只传 Python 生产文件，其他语言标未测。用 `uvx pylint@4.1.3 --disable=all --enable=duplicate-code --min-similarity-lines=5 <Python 清单>`，清单为空不跑，退出码 8 且仅报 R0801 时保留重复结果；被权限拒绝时先请用户放行这一条；用户不放行、没有可运行的工具、离线、下载失败或命令失败时，空出这一列并写明原因。结果只作检测下限，零命中仍可能漏掉改名的相似逻辑，人工发现另列；不同工具的数字不互比。缺首行注释单列：只报文件数，不计入软指标条数，不参与排序，也不算清理要做的事。
 - 抽样：只抽队列前 5 个未完成模块（其余标「未抽样」），每个抽 2 到 3 个最大或最复杂的文件，读完给高、中、低三档精简潜力，并举 1 到 2 个例子；数出的重复份数写成「抽样所见，至少 N 份」。另列出被读源码断言钉住的文件：文件 → 读它的测试 → 钉住的片段。
 
@@ -35,7 +35,7 @@
 
 **复杂度探针**：前端（JS、JSX、TS、TSX 与 HTML 内联脚本）的函数复杂度用本 skill 目录下的 `complexity-probe.mjs` 数，诊断、改前、改后用同一条命令与同一组参数。`<lint 目录>` 指项目前端 lint 运行的那一层，`<eslint>` 指从这里往上最近的 `node_modules/.bin/eslint`。
 
-- 取清单：在 `<lint 目录>` 用项目自己的前端 lint 加 `--format json` 跑一次，取项目 lint 实际检查过的文件清单，换成相对于 `<lint 目录>` 的路径。诊断时与生产清单取交集，漏测的生产文件标未测。只留 `.js` `.mjs` `.cjs` `.jsx` `.ts` `.tsx` `.mts` `.cts` `.html`，再去掉探针在标准错误里报「未测」的类型（TS 只认 `typescript-eslint` 这个包），以及在被测的那棵树里不存在的文件（如这次新建的文件，改前那棵树里还没有）；这次改名或删掉的文件，用 `git diff --name-status <改前提交>` 把旧路径补进改前清单。去掉的类型与文件在汇报里写明。
+- 取清单：在 `<lint 目录>` 用项目自己的前端 lint 加 `--format json` 跑一次，取项目 lint 实际检查过的文件清单。只留 `.js` `.mjs` `.cjs` `.jsx` `.ts` `.tsx` `.mts` `.cts` `.html`。比对时把各侧 JSON 的 `filePath` 和清单按各自的仓库根统一为仓库相对路径。诊断只与本轮范围内上述类型的前端生产文件取交集，多个 lint 目录按文件归属分别运行，汇总后仍未覆盖的前端生产文件标未测。传参时才转为相对于该侧 `<lint 目录>` 的路径。去掉探针在标准错误里报「未测」的类型（TS 只认 `typescript-eslint` 这个包），以及在被测的那棵树里不存在的文件（如这次新建的文件，改前那棵树里还没有）；这次改名或删掉的文件，用 `git diff --name-status <改前提交>` 把旧路径补进改前清单。去掉的类型与文件在汇报里写明。过滤后清单为空则跳过探针。
 - 运行：在被测的那棵树里与 `<lint 目录>` 同一层的目录下运行 `PROBE_ROOT=<lint 目录> PROBE_MAX=<阈值> <eslint> -c <本 skill 目录>/complexity-probe.mjs --no-inline-config --format json -o <仓库外临时文件> -- <文件清单>`。`PROBE_ROOT`、`<eslint>` 与 `-c` 都用主工作区里的绝对路径，在临时 worktree 里取改前数字时也一样，不在 worktree 里装依赖；不用 `npx eslint`，它会下载与项目不同的版本。
 - 数结果：只数 `ruleId` 为 `complexity` 的条目，得出超过阈值的函数个数与最大值；有函数超标时退出码是 1，「找不到规则定义」、未用的 disable 注释这类条目也不算失败。逐项核对 JSON 的 `filePath` 与清单，路径和数量都要一致，且没有解析失败、`File ignored`、`no matching configuration` 条目，否则这次数字不算，先查明原因。
 - 空出这一列并写明原因：项目 ESLint 低于 9、没有 `node_modules`（如 Yarn PnP），或项目的 `complexity` 配了 `variant`。
