@@ -1198,3 +1198,19 @@ rulemason 调用 git 读取输出或传入路径时 SHALL 按 UTF-8 编码，MUS
 #### Scenario: 仅含 rulemason Hook 时删除文件
 - **WHEN** `.cursor/hooks.json` 仅含 `rulemason` Hook，执行 `rulemason remove --yes`
 - **THEN** 删除 `.cursor/hooks.json`
+
+### Requirement: 归档严格校验对照
+
+命令 `rulemason archive-check` SHALL 在项目根运行本机 OpenSpec 主规格严格校验。保存和比较互斥。仅保存到新的项目外文件。逐项按规格、位置、级别和消息计数。当前严格校验通过才可返回 0，严格失败返回 1，工具异常或无法可靠读取数据返回 2。
+
+#### Scenario: 同数替换与重复项
+- **WHEN** 旧问题消失的同时出现同数不同位置、消息或级别的问题
+- **THEN** 分别列出新增和已消失，重复项按次数计算
+
+#### Scenario: 相同警告仍在
+- **WHEN** 当前问题与旧记录完全相同
+- **THEN** 文件摘要未变时列为已有，摘要变化时列为无法确认，两者都保留严格失败
+
+#### Scenario: 缺失数据
+- **WHEN** 版本或项目不一致、主规格缺测、基线损坏、工具超时或退出码与报告矛盾
+- **THEN** 拒绝作出已通过或已修复结论
