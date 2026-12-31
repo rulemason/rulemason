@@ -388,7 +388,7 @@ def test_ci_ignores_commented_lines_and_requires_all_chained_steps(joined):
         joined,
         ".github/workflows/ci.yml",
         "steps:\n  # - run: uv tool install rulemason==0.8.29\n  # - run: uv run pytest\n"
-        '  - run: uv tool install "rulemason==$(sed -n \'s/^rulemason: *//p\' .rulemason.yaml)"\n'
+        '  - run: |\n      uv tool install "rulemason==$(sed -n \'s/^rulemason: *//p\' .rulemason.yaml)"\n'
         "  - run: uv run ruff check .\n  - run: pnpm tsc --noEmit\n  - run: rulemason check\n",
     )
     report, _ = check.collect(joined)

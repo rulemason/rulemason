@@ -405,7 +405,7 @@ def test_update_stays_silent_about_ci_when_all_gates_present(tmp_path, capsys):
         root,
         ".github/workflows/ci.yml",
         'steps:\n  - run: ruff check .\n  - run: pytest\n'
-        '  - run: uv tool install "rulemason==$(sed -n \'s/^rulemason: *//p\' .rulemason.yaml)"\n'
+        '  - run: |\n      uv tool install "rulemason==$(sed -n \'s/^rulemason: *//p\' .rulemason.yaml)"\n'
         "  - run: rulemason check\n",
     )
     capsys.readouterr()

@@ -45,7 +45,9 @@ def test_no_template_references_sibling_rulemason():
 
 def test_skill_is_body_files_and_templates_ship_with_engine():
     listed = sorted(p.name for p in SKILL.iterdir() if not p.name.startswith("."))
-    assert listed == sorted(shared.SKILL_FILES) == ["SKILL.md", "cleanup.md", "complexity-probe.mjs", "complexity-report.mjs"]
+    assert listed == sorted(shared.SKILL_FILES) == [
+        "SKILL.md", "cleanup-report.mjs", "cleanup.md", "complexity-probe.mjs", "complexity-report.mjs",
+    ]
     engine_templates = ROOT / "src/rulemason/judge/templates"
     assert sorted(p.name for p in engine_templates.iterdir()) == ["judge.yaml", "judge_cases.yaml", "judgments.yaml"]
 
