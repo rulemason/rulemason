@@ -271,6 +271,55 @@ def test_skill_legacy_cleanup_section():
     assert "存量清理" in description
 
 
+def test_cleanup_diagnostic_priority():
+    body = (SKILL / "cleanup.md").read_text(encoding="utf-8")
+    queue = body[body.index("**只诊断**"):body.index("**按提交判定范围**")]
+    keys = ("工作区干净", "超标函数数", "软指标条数", "行数从多到少", "模块路径字典序")
+    positions = [queue.index(key) for key in keys]
+    assert positions == sorted(positions)
+    for text in ("测试文件默认单列", "有超标、未测、确认零超标", "只合抽过样的", "不编造例子"):
+        assert text in queue
+    history = body[body.index("**按提交判定范围**"):body.index("**诊断**")]
+    assert "可能漏了完成标记" in history and "阶段提交号" in history
+    metrics = body[body.index("**诊断**"):body.index("**复杂度探针**")]
+    assert "--min-lines 5 --min-tokens 50" in metrics and "检测下限" in metrics
+    assert "只传 Python 生产文件" in metrics and "退出码 8 且仅报 R0801" in metrics
+    assert "--ignore-noqa" in metrics and "未测" in metrics
+    finish = body[body.index("6. **收尾**"):]
+    assert "按「只诊断」的范围与排序重算" in finish and "不再抽样" in finish
+
+
+def test_cleanup_impact_analysis():
+    body = (SKILL / "cleanup.md").read_text(encoding="utf-8")
+    plan = body[body.index("**修一个模块**"):body.index("用户确认后再做")]
+    for text in ("文件内生产调用", "文件外生产调用", "仅测试引用", "实际调用点", "动态分派",
+                 "刻意保留", "检索命令与范围", "模块外路径及所属模块", "变更参数前", "实参求值", "副作用和异常"):
+        assert text in plan, text
+    assert plan.index("删除候选") < plan.index("再安排重构")
+    review = body[body.index("5. **主会话复核**"):body.index("6. **收尾**")]
+    for text in ("实际差异与清单", "删除前", "全仓", "动态拼接", "按键汇总", "不自动删除"):
+        assert text in review, text
+
+
+def test_cleanup_evidence_integrity():
+    body = (SKILL / "cleanup.md").read_text(encoding="utf-8")
+    history = body[body.index("**按提交判定范围**"):body.index("**诊断**")]
+    assert "两行各缩进两个空格" in history and "不吞下一条" in history
+    records = re.findall(r"`Cleanup-Deferred: (\[.+?\])`", history)
+    assert len(records) == 2
+    assert "\\n" not in records[0] and records[1].count("\\n  ") == 2
+    for record in records:
+        assert json.loads(record.replace("\\n", "\n")) == ["src/api/old client.py", "等待上游稳定"]
+    evidence = body[body.index("2. **先存证据**"):body.index("3. **代理指令**")]
+    for text in ("git check-ignore", "实际排除", "失败数", "未存档", "植入差异"):
+        assert text in evidence, text
+    finish = body[body.index("6. **收尾**"):]
+    for text in ("原始起点", "git diff -M --name-status -z", "git ls-files --others --exclude-standard",
+                 "合并 A 项与未跟踪项", "R 项按旧、新路径另列", "场景、观测项和植入分别按唯一标识去重",
+                 "完整拟稿", "commitlint", "不截断", "移走", "完整 lint"):
+        assert text in finish, text
+
+
 def test_cleanup_equivalence_evidence():
     section = (SKILL / "cleanup.md").read_text(encoding="utf-8")
     principles = section[:section.index("**入口**")]
