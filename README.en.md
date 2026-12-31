@@ -372,7 +372,7 @@ For archive inspection, add `review` to both `required` and `checks` with the ac
 
 Before moving any change, run `rulemason archive-check --preflight change-a change-b` from the project root with the entire batch. Stop on missing evidence (1) or invalid input (2). This read-only check covers tasks and reports. Markdown alone only shows mentions of tests and review. Keep strict validation after each archive.
 
-For structured records, add a top-level `"change":"change-a"` matching the parent directory. Require both `tests` and `review` with evidence of passing. Inspect one record with `rulemason result-check --record openspec/changes/change-a/verification.json --preset archive-evidence --json`. Existing archives need no edits.
+For structured records, add a top-level `"change":"change-a"` matching the parent directory. Require both `tests` and `review` with evidence of passing. Inspect one record with `rulemason result-check --record openspec/changes/change-a/verification.json --preset archive-evidence --json`. Use the relative path above from the project root. The record and directory components of the supplied path must not be symbolic links. Existing archives need no edits.
 
 `init` and `update` do not scan the whole repo or change the exit code of `check`. They do merge post-edit hooks for your selected tools so edits to `.md` / `.mdx` run `rulemason hook` automatically (CJK typography strict, prose hygiene hint by default). Existing hook entries are preserved, and malformed JSON is never overwritten. Add `--help` for the full scope and the exit codes: 0 is a pass (warnings allowed), 1 is a failure or an item that could not be judged, 2 is bad input.
 

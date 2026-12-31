@@ -380,7 +380,7 @@ JSON 的 `outcome` 区分核验通过 `passed`、失败 `failed`、不完整 `in
 
 归档前先从项目根目录执行 `rulemason archive-check --preflight change-a change-b`，一次列全本批变更名。只读检查每个活动变更的任务与汇报，全部通过才逐项归档。退出码 1 表示有缺口，2 表示输入无效，均须停下。仅有 Markdown 时只核对审查和测试字样，不能证明执行。预检不代替归档后的严格校验。
 
-有结构化记录时，在原始输入顶层加 `"change":"change-a"`，与所在变更目录同名。`tests` 和 `review` 均须声明为必需且有通过依据。单份可用 `rulemason result-check --record openspec/changes/change-a/verification.json --preset archive-evidence --json` 定位缺口。旧归档无须补录。
+有结构化记录时，在原始输入顶层加 `"change":"change-a"`，与所在变更目录同名。`tests` 和 `review` 均须声明为必需且有通过依据。单份可用 `rulemason result-check --record openspec/changes/change-a/verification.json --preset archive-evidence --json` 定位缺口。从项目根使用上述相对路径，记录文件及传入路径中的目录都不能是符号链接。旧归档无须补录。
 
 `init` 和 `update` 本身不会全仓扫描你的文档，也不会改变 `check` 的退出码；但会为所选工具合并安装写后 Hook，在编辑 `.md` / `.mdx` 时即时调用 `rulemason hook`（中文排版 strict、文案卫生默认 hint 不阻断）。Hook 合并会保留你原有的配置，损坏 JSON 不强写覆盖。加 `--help` 可以看完整的范围和退出码：0 是通过（可以带提示），1 是未通过或无法判断，2 是输入有误。
 
