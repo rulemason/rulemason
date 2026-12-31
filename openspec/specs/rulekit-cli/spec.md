@@ -104,7 +104,7 @@
 
 #### Scenario: skill 副本只有一个文件
 - **WHEN** 选了 Claude Code 的项目运行 `rulemason init`
-- **THEN** `.claude/skills/rulemason/` 下只有 `SKILL.md`、`cleanup.md`、`complexity-probe.mjs` 与 `complexity-report.mjs`，没有 `templates/`
+- **THEN** `.claude/skills/rulemason/` 下只有 `SKILL.md`、`cleanup.md`、`cleanup-report.mjs`、`complexity-probe.mjs` 与 `complexity-report.mjs`，没有 `templates/`
 
 #### Scenario: 旧项目升级后补上清理正文
 - **WHEN** 接入时 skill 副本只有 `SKILL.md` 的项目，升级本机 rulemason 后运行 `rulemason check`
@@ -122,6 +122,10 @@
 
 - **WHEN** 已接入的项目具有上一版的清理正文与探针，更新本机 rulemason 后执行巡检和更新
 - **THEN** 巡检提示更新；更新后所选工具的 skill 目录各有一份报告脚本，清单记录其校验值，再次巡检时该副本一致
+
+#### Scenario: 从四份技能文件升级
+- **WHEN** 原项目尚无清理核验脚本
+- **THEN** 更新补齐所选工具的报告脚本并记录校验值，重复更新保持一致
 
 ### Requirement: 中文排版与 result-check 契约规则必复制并被入口引用
 `init` 与 `update` SHALL 把 `rules/cjk-typography.md` 与 `rules/result-check-contracts.md` 复制进项目 `.rulemason/rules/`（所有接入项目，与 code-style 同级必复制），清单记录校验值。`AGENTS.md` 的 Code style 标记块 SHALL 列出这两份副本并写明阅读场合；Claude 入口块与新生成的 OpenCode 配置 MUST NOT 导入它们。`check` MUST 在副本缺失或被手改时非 0 退出。既有检查项与无新规则时的项目行为 MUST 在 `update` 补齐后恢复一致。
@@ -1135,7 +1139,7 @@ rulemason 调用 git 读取输出或传入路径时 SHALL 按 UTF-8 编码，MUS
 
 ### Requirement: 巡检 CI 缺少的检查
 
-`rulemason check` 的巡检 SHALL 有一项「CI 缺少的检查」，在 `.github/workflows/*.yml` 与 `*.yaml` 全文中查找：项目 `AGENTS.md` 命令表 `ruff`、`前端 lint`、`测试` 三行的反引号命令（无命令表且有 Python 代码时查 `ruff`；`测试` 行命令或 `pytest` 任一出现即算覆盖；写「跳过」或无反引号命令的行不查），以及非源码仓库必查的 `rulemason check`。缺项 SHALL 逐条列出。没有 GitHub Actions 工作流时：存在 `.gitlab-ci.yml` 等其他 CI 配置 SHALL 只作文字说明、不算偏离；没有任何 CI 配置 SHALL 只报一行未配置 CI 工作流。本项 MUST NOT 影响退出码与下一步。
+`rulemason check` 的巡检 SHALL 有一项「CI 缺少的检查」，在 `.github/workflows/*.yml` 与 `*.yaml` 的有效执行步骤中静态查找：项目 `AGENTS.md` 命令表 `ruff`、`前端 lint`、`测试` 三行的反引号命令（无命令表且有 Python 代码时查 `ruff`；测试可匹配对应命令或适用的 pytest 调用；写「跳过」或无反引号命令的行不查），以及非源码仓库必查的 `rulemason check`。缺项 SHALL 逐条列出。没有 GitHub Actions 工作流时：存在 `.gitlab-ci.yml` 等其他 CI 配置 SHALL 只作文字说明、不算偏离；没有任何 CI 配置 SHALL 只报一行未配置 CI 工作流。本项 MUST NOT 影响退出码与下一步。
 
 #### Scenario: 工作流漏掉主检查
 - **WHEN** 已接入的 Python 与前端混合项目，命令表写有 `uv run ruff check .`、`pnpm run lint` 与 `uv run pytest`，但 `.github/workflows/ci.yml` 只跑了一个局部 `unittest` 脚本
@@ -1148,6 +1152,16 @@ rulemason 调用 git 读取输出或传入路径时 SHALL 按 UTF-8 编码，MUS
 #### Scenario: 没有工作流或使用其他 CI 平台
 - **WHEN** 项目没有任何 CI 文件，或只有 `.gitlab-ci.yml` 而没有 `.github/workflows/`
 - **THEN** 前者在「CI 缺少的检查」只报一行未配置 CI 工作流；后者在 `findings` 中为空并在文字版说明仅自动巡检 GitHub Actions，两者退出码都不变
+
+同类触发器内合并检查。PR、分支推送与发布 SHALL 分开核对。仅分析可识别的命令及仓库内组合动作。名称、注释、单纯回显和明确禁用的检查 MUST NOT 计为已配置。动态条件和无法静态核实的封装只提示无法确认。
+
+#### Scenario: 发布与日常检查不相互替代
+- **WHEN** 发布运行测试而 PR 只在名称、输出或禁用步骤中出现测试
+- **THEN** PR 仍列缺项或未启用
+
+#### Scenario: 本地组合动作
+- **WHEN** 工作流在本地组合动作中按工作目录运行命令，另一项依赖动态条件
+- **THEN** 识别前者，后者注明无法确认，不运行任何命令
 
 ### Requirement: 巡检 CI 钉的版本与记录不一致
 
@@ -1201,16 +1215,28 @@ rulemason 调用 git 读取输出或传入路径时 SHALL 按 UTF-8 编码，MUS
 
 ### Requirement: 归档严格校验对照
 
-命令 `rulemason archive-check` SHALL 在项目根运行本机 OpenSpec 主规格严格校验。保存和比较互斥。仅保存到新的项目外文件。逐项按规格、位置、级别和消息计数。当前严格校验通过才可返回 0，严格失败返回 1，工具异常或无法可靠读取数据返回 2。
+命令 `rulemason archive-check` SHALL 在项目根运行本机 OpenSpec 主规格严格校验。保存和比较互斥。仅保存到新的项目外文件。通常按规格、位置、级别和消息计数。已知超长警告 SHALL 在可靠时按规格内唯一要求名及正文证据对照。当前严格校验通过才可返回 0，严格失败返回 1，工具异常或无法可靠读取数据返回 2。
 
 #### Scenario: 同数替换与重复项
 - **WHEN** 旧问题消失的同时出现同数不同位置、消息或级别的问题
 - **THEN** 分别列出新增和已消失，重复项按次数计算
 
 #### Scenario: 相同警告仍在
-- **WHEN** 当前问题与旧记录完全相同
+- **WHEN** 不支持按要求定位的当前问题与旧记录完全相同
 - **THEN** 文件摘要未变时列为已有，摘要变化时列为无法确认，两者都保留严格失败
 
 #### Scenario: 缺失数据
 - **WHEN** 版本或项目不一致、主规格缺测、基线损坏、工具超时或退出码与报告矛盾
 - **THEN** 拒绝作出已通过或已修复结论
+
+#### Scenario: 可定位的长度警告
+- **WHEN** 同一份规格里只有其他要求被改动或插入，超长正文未改
+- **THEN** 唯一名称和正文证据匹配时仍列已有，另有新超长项单列新增
+
+#### Scenario: 长度变化
+- **WHEN** 两侧同名唯一的正文持续超标
+- **THEN** 变长列恶化，缩短列改善仍超标，等长改写列无法确认，严格失败仍须停止
+
+#### Scenario: 无可靠定位
+- **WHEN** 名称重复、不能可靠解析或使用旧基线
+- **THEN** 不用下标推断正文变化，旧基线只沿用原来文件和诊断对照
