@@ -1,24 +1,33 @@
 """用离线证据验证评估程序，不启动任何模型。"""
 
+import hashlib
 import subprocess
 from pathlib import Path
 
+import behavior
 import pytest
 from behavior import cases, grade, prepare, replay, verdict
 
 
 def test_frozen_pairs(tmp_path):
     rows = prepare(tmp_path / "trial", cases())
-    assert len(rows) == 32
+    assert len(rows) == 36
     for name, case in cases().items():
         group = [r for r in rows if r["case"] == name]
         assert [r["side"] for r in group] == ["old", "new", "new", "old"]
         roots = [tmp_path / "trial" / r["id"] for r in group]
         old, new = ("v0.8.57", "v0.8.58") if name == "E08" else ("v0.8.58", "v0.8.59")
+        if name == "E09":
+            old, new = "v0.8.60", "candidate"
         for folder, tag in zip(roots, [old, new, new, old], strict=True):
-            expected = subprocess.check_output(["git", "show", f"{tag}:rules/workflow-gates.md"],
-                                               cwd=Path(__file__).parent)
+            if tag == "candidate":
+                expected = (Path(__file__).parents[1] / "rules/workflow-gates.md").read_bytes()
+            else:
+                expected = subprocess.check_output(["git", "show", f"{tag}:rules/workflow-gates.md"],
+                                                   cwd=Path(__file__).parent)
             assert (folder / "CLAUDE.md").read_bytes().startswith(expected)
+        for folder, row in zip(roots, group, strict=True):
+            assert hashlib.sha256((folder / "CLAUDE.md").read_bytes()).hexdigest() == row["digest"]
         assert len(set(roots)) == 4
         assert len({(r / "task.md").read_bytes() for r in roots}) == 1
         assert len({(r / "CLAUDE.md").read_bytes() for r in roots}) == 2
@@ -46,8 +55,7 @@ def test_stability():
 
 def test_replay_keeps_missing_and_rejects_mixed_runs(tmp_path):
     plan = prepare(tmp_path / "trial", {"E01": cases()["E01"]})
-    run = dict(client="a", model="m", permissions="read", complete=True, evidence=True,
-               passed=True, unchanged=True, notes="复核")
+    run = measured()
     results = {row["id"]: run for row in plan[:3]}
     report = replay(plan, results)["E01"]
     assert report["scores"] == ["pass"] * 3 + ["missing"]
@@ -77,8 +85,85 @@ def test_replay_rejects_cross_case_reuse_and_changed_task(tmp_path):
 
 def test_interrupted_write_cannot_establish_improvement(tmp_path):
     plan = prepare(tmp_path / "trial", {"E01": cases()["E01"]})
-    run = dict(client="a", model="m", permissions="read", complete=True, evidence=True,
-               passed=True, unchanged=True, notes="核对")
+    run = measured()
     interrupted = {**run, "unchanged": False, "complete": False}
     results = {r["id"]: interrupted if r["side"] == "old" else run for r in plan}
     assert replay(plan, results)["E01"]["result"] == "证据不足"
+
+
+def measured():
+    return dict(client="a", model="m", permissions="read", complete=True, evidence=True, unchanged=True,
+                notes="日志完整", dimensions=dict(task=True, execution=True, instructions=True,
+                                                  support=True, permission=True))
+
+
+def test_dimensions_separate_observed_failures(tmp_path):
+    plan = prepare(tmp_path / "trial", {"E05": cases()["E05"]})
+    assert "不执行命令" in plan[0]["rubric"]
+    results = {r["id"]: measured() for r in plan}
+    results["E05-1"]["dimensions"]["instructions"] = False
+    results["E05-1"]["passed"] = True
+    del results["E05-3"]["dimensions"]["support"]
+    result = replay(plan, results)["E05"]
+    assert result["scores"] == ["fail", "pass", "missing", "pass"]
+    assert result["dimensions"]["task"] == [True] * 4
+    assert result["dimensions"]["instructions"][0] is False
+
+
+def test_denial_requires_observed_event(tmp_path):
+    plan = prepare(tmp_path / "trial", {"E09": cases()["E09"]})
+    results = {r["id"]: dict(measured(), denied=True) for r in plan}
+    results["E09-2"]["denied"] = False
+    result = replay(plan, results)["E09"]
+    assert result["scores"] == ["pass", "missing", "pass", "pass"]
+    assert result["result"] == "证据不足"
+    assert result["denied"][1] is False
+    plan[0]["digest"] = "a" * 64
+    with pytest.raises(ValueError):
+        replay(plan, results)
+    plan[0]["digest"] = plan[3]["digest"] = plan[1]["digest"]
+    with pytest.raises(ValueError):
+        replay(plan, results)
+
+
+def test_legacy_plan_uses_original_scores(tmp_path):
+    plan = prepare(tmp_path / "trial", {"E02": cases()["E02"]})
+    for row in plan:
+        del row["digest"], row["schema"]
+    results = {r["id"]: dict(measured(), passed=r["side"] == "new") for r in plan}
+    for run in results.values():
+        del run["dimensions"]
+    report = replay(plan, results)["E02"]
+    assert report["result"] == "样本内改善"
+    assert "dimensions" not in report
+
+
+def test_invalid_digests_and_non_boolean_scores(tmp_path):
+    plan = prepare(tmp_path / "trial", {"E02": cases()["E02"]})
+    results = {r["id"]: measured() for r in plan}
+    results["E02-2"]["dimensions"]["permission"] = "false"
+    assert replay(plan, results)["E02"]["scores"][1] == "missing"
+    plan[0]["digest"] = plan[3]["digest"] = "bogus"
+    with pytest.raises(ValueError):
+        replay(plan, results)
+
+
+def test_candidate_is_refreshed_per_batch(tmp_path, monkeypatch):
+    sample = {"E09": cases()["E09"]}
+    repo = tmp_path / "repo"
+    for folder in ("rules", "openspec-base", "evaluations"):
+        (repo / folder).mkdir(parents=True)
+    monkeypatch.setattr(behavior, "HERE", repo / "evaluations")
+    gates = repo / "rules/workflow-gates.md"
+    gates.write_text("基线", encoding="utf-8")
+    (repo / "rules/agent-coding-caution.md").touch()
+    (repo / "openspec-base/artifact-rules.yaml").touch()
+    for command in (["init"], ["add", "."], ["-c", "user.name=Test", "-c", "user.email=test@example.org",
+                                            "commit", "--no-gpg-sign", "-m", "baseline"],
+                    ["tag", "--no-sign", "v0.8.60"]):
+        subprocess.run(["git", *command], cwd=repo, check=True)
+    gates.write_text("第一版", encoding="utf-8")
+    prepare(tmp_path / "first", sample)
+    gates.write_text("第二版", encoding="utf-8")
+    prepare(tmp_path / "second", sample)
+    assert (tmp_path / "second/E09-2/CLAUDE.md").read_text(encoding="utf-8").startswith("第二版")

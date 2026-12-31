@@ -1,8 +1,9 @@
-"""rulemason 命令行入口：解析参数，分发到 init / update / check / remove / key / result-check；judge 的参数原样交给判断引擎。"""
+"""rulemason 命令行入口：解析参数，分发到 init / update / check / archive-check / remove / key / result-check；judge 的参数原样交给判断引擎。"""
 from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -64,6 +65,10 @@ def main(argv: list[str] | None = None) -> None:
     p_update.add_argument("--json", action="store_true", help="配合 --dry-run 输出 JSON")
     p_check = sub.add_parser("check", help="只读检查，副本被改或入口缺失时以非 0 退出")
     p_check.add_argument("--json", action="store_true", help="输出 JSON（给 AI 与脚本读），退出码不变")
+    archive = sub.add_parser("archive-check", help="仅对照主规格严格校验，不归档、不巡检")
+    mode = archive.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--save", type=Path, help="保存基线到项目外的新文件")
+    mode.add_argument("--compare", type=Path, help="与同项目的可信基线比较，严格失败仍停止")
     p_remove = sub.add_parser("remove", help="从项目卸载 rulemason：删副本、清单与标记块，lint 继承改到项目 lint/；先列计划再确认")
     p_remove.add_argument("--plan", action="store_true", help="只列计划，不写入、不提问")
     p_remove.add_argument("--yes", action="store_true", help="不确认，直接按计划卸载")
@@ -138,6 +143,8 @@ def _dispatch(args: argparse.Namespace) -> int:
         return key.run()
     if args.command == "update":
         return update.run(root, args.yes, args.dry_run, args.json)
+    if args.command == "archive-check":
+        return _run_archive_check(root, args)
     if args.command == "result-check":
         return _run_result_check(args)
     if args.command == "hook":
@@ -149,6 +156,17 @@ def _dispatch(args: argparse.Namespace) -> int:
         return code
     text, code = check.run(root, args.json)
     print(text)
+    return code
+
+
+def _run_archive_check(root: Path, args: argparse.Namespace) -> int:
+    from rulemason import archive_check
+    try:
+        report, code = archive_check.run(root, args.save, args.compare)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        print(f"无法对照主规格，请停止并核实原因。{exc}", file=sys.stderr)
+        return 2
+    print(report)
     return code
 
 

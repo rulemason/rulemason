@@ -43,6 +43,7 @@ def test_exempt_regression_and_improvement(tmp_path):
     assert "| up | 继续恶化 | 22 | 11 | 10 | 13 |" in result
     assert "| edge | 新超标 |" in result and "| same |" not in result
     assert "| extra | 新增超标 |" in result and "new file.py | created | 新增超标" in result
+    assert result.index("| edge |") < result.index("| up |") < result.index("| down |")
     assert snapshot(tmp_path) == before and git(tmp_path, "diff", "--cached") == index
 
 
@@ -63,7 +64,7 @@ def test_argument_candidates_compare_functions(tmp_path):
     commit(tmp_path)
     write(tmp_path, "callback.py", "\ndef old(event): return event\ndef new(event): return 0\n")
     result = review(tmp_path)
-    assert "| callback.py | — | 未用参数候选 event，先核对回调或接口 | — | — | 3 | — |" in result
+    assert "| callback.py | — | 未用参数候选 event（普通函数，核对调用方），先核对回调或接口 | — | — | 3 | — |" in result
     write(tmp_path, "callback.py", "\ndef old(event): return 1\ndef new(event): return event\n")
     assert "未用参数" not in review(tmp_path)
 
@@ -80,7 +81,7 @@ def test_missing_baseline_and_bad_input_are_not_empty(tmp_path):
     result = review(tmp_path)
     assert "| demo.py | — | 未测" in result
     assert "| link.py | — | 未测" in result and "链接" in result
-    assert "ok.py" in result and "| ok |" in result
+    assert "| ok.py | ok | 新增超标 | — | — | 1 | 12 |" in result
 
 
 def test_missing_ruff(tmp_path):
@@ -98,13 +99,16 @@ def test_sibling_calls_are_opt_in(tmp_path):
     fn = "function grow(x) {\n" + "if (x) return x;\n" * 14
     write(tmp_path, "grow.js", fn + "}")
     old = "function old() { a(); b(); }\n"
+    anon = "items.map(x => {" + "if (x) return x;" * 15 + "});"
+    write(tmp_path, "anon.js", anon + "\n// a")
     write(tmp_path, "demo.js", old)
     commit(tmp_path)
+    write(tmp_path, "anon.js", anon + "\n// b")
     write(tmp_path, "demo.js", "\n" + old + "const fn = () => { return 1; };\n")
     result = review(tmp_path, tool="eslint")
     if "未测" in result and not os.environ.get("RULEMASON_CI_ESLINT") and "Cannot find module 'eslint'" in result:
         pytest.skip("未安装 ESLint")
-    assert "未测" not in result and "同行" not in result
+    assert "未测" not in result and "同行" not in result and "匿名" not in result
     write(tmp_path, "grow.js", fn + "if (x) return x;\n}")
     write(tmp_path, "other.js", "const run = () => { a(); b(); c(); };\n")
     result = review(tmp_path, tool="eslint")
@@ -132,3 +136,78 @@ def test_incremental_request_stays_read_only_before_dispatch():
     entry = body.split("## 1. 识别")[1].split("| `next.code` |")[0]
     assert "增量审查" in entry and "不进入下表" in entry and "只读" in entry
     assert "fill_project_info" in entry and "manual_lint" in entry
+
+
+def test_unrelated_removal_does_not_hide_new_risk(tmp_path):
+    git_init(tmp_path)
+    write(tmp_path, "a.py", function("better", 14))
+    write(tmp_path, "b.py", "def retired(): return 'done'\n")
+    commit(tmp_path)
+    write(tmp_path, "a.py", function("better", 4))
+    (tmp_path / "b.py").unlink()
+    write(tmp_path, "z.py", function("new", 12))
+    result = review(tmp_path)
+    assert "| new | 新增超标 |" in result
+    assert result.index("| new |") < result.index("| better | 改善")
+
+
+def test_renamed_implementation_is_not_a_fresh_function(tmp_path):
+    git_init(tmp_path)
+    write(tmp_path, "a.py", function("prior", 12))
+    commit(tmp_path)
+    (tmp_path / "a.py").unlink()
+    write(tmp_path, "b.py", function("renamed", 12))
+    assert "| b.py | renamed | 无法确认" in review(tmp_path)
+
+
+def test_duplicate_names_do_not_repeat_unchanged_findings(tmp_path):
+    git_init(tmp_path)
+    pair = function("dup", 12) + function("dup", 15)
+    write(tmp_path, "demo.py", pair)
+    commit(tmp_path)
+    write(tmp_path, "demo.py", pair + "\n# unrelated\n")
+    assert "无增量提醒" in review(tmp_path)
+    write(tmp_path, "demo.py", function("dup", 12) + function("dup", 16))
+    result = review(tmp_path)
+    assert result.count("| dup | 无法确认") == 2
+    assert "| 12 |" not in result
+
+
+def test_parameter_roles_are_candidates(tmp_path):
+    git_init(tmp_path)
+    write(tmp_path, "demo.py", "")
+    commit(tmp_path)
+    write(tmp_path, "demo.py", """def plain(value): return 0
+def on_change(event): return 1
+def accept(*args): return None
+class Handler:
+    def run(self, data): return 1
+""")
+    result = review(tmp_path)
+    for param, kind in [("value", "普通函数"), ("event", "回调"), ("args", "可变参数"), ("data", "方法")]:
+        assert f"未用参数候选 {param}（{kind}" in result
+
+
+def test_ambiguous_names_filter_unrelated_context(tmp_path):
+    git_init(tmp_path)
+    write(tmp_path, "demo.py", function("dup", 12) * 2)
+    commit(tmp_path)
+    write(tmp_path, "demo.py", function("dup", 12) * 2 + function("new", 15))
+    result = review(tmp_path)
+    assert "| new | 新增超标 |" in result and "| dup |" not in result
+
+
+@pytest.mark.parametrize("linked", [False, True])
+def test_failed_after_side_still_provides_move_evidence(tmp_path, linked):
+    git_init(tmp_path)
+    write(tmp_path, "bad.py", function("moved", 13))
+    commit(tmp_path)
+    if linked:
+        (tmp_path / "bad.py").unlink()
+        (tmp_path / "bad.py").symlink_to(tmp_path / "next.py")
+    else:
+        write(tmp_path, "bad.py", "def oops(")
+    write(tmp_path, "next.py", function("moved", 15).replace("if x:", "if not x:"))
+    result = review(tmp_path)
+    assert "| bad.py | — | 未测" in result and "| next.py | moved | 无法确认" in result
+    assert "| bad.py | moved |" not in result

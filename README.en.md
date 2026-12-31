@@ -282,9 +282,21 @@ No, and it does not guarantee that any application will be approved. What it can
 | Judge one plan by hand | `rulemason judge --change <name>` |
 | Fast post-edit check for one file (used by tool hooks or Git hooks) | `rulemason hook --file <file>` |
 | Check a piece of text, a Markdown file, or a structured record | `rulemason result-check --file <doc.md> --preset hint` |
+| Compare strict spec checks before and after an archive (optional) | `rulemason archive-check --help` |
 | Stop using it in this project | `rulemason remove` |
 
 ## Advanced
+
+<details>
+<summary><strong>Compare strict spec checks</strong></summary>
+
+In an isolated project, set `OUT` to a private directory outside the project. Run `rulemason archive-check --save "$OUT/before.json"` with a fresh filename. After a separate experiment in that same copy, use `rulemason archive-check --compare "$OUT/before.json"`. Both commands run the local OpenSpec validator. They never archive changes or run the project health check. Tested with OpenSpec 2.0.0 and JSON report 1.0 including project root and totals.
+
+The comparison counts each spec, location, severity and message, including duplicates. Matching diagnostics in changed files remain uncertain. A location change may show up as one new and one disappeared issue. Keep diagnostic text and hashes private and use only trusted baselines.
+
+Exit 0 means the current strict check passed. Exit 1 still means stop, even for existing issues. Save mode can still record the failed check. Exit 2 means the inputs, tool or coverage were unreliable. The normal archive sequence and its stop conditions still apply.
+
+</details>
 
 <details>
 <summary><strong>CI</strong></summary>
