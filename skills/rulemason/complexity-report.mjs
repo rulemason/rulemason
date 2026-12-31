@@ -183,23 +183,32 @@ function scope(ref, tool) {
   return { base, files, entries };
 }
 
-function sources(file, entry) {
-  let before = null;
-  if (entry) {
-    const [mode, type, oid] = entry.split(" ");
-    if (type !== "blob" || !mode.startsWith("100")) throw new Error("基线为链接或非常规文件");
-    before = command("git", ["cat-file", "blob", oid]);
-  }
+function baselineSource(entry) {
+  if (!entry) return null;
+  const [mode, type, oid] = entry.split(" ");
+  if (type !== "blob" || !mode.startsWith("100")) throw new Error("基线为链接或非常规文件");
+  return command("git", ["cat-file", "blob", oid]);
+}
+
+function workingSource(file) {
   // 逐级排除链接，避免通过被替换成链接的父目录读取仓库外文件。
   let current = "";
   for (const part of file.split("/")) {
     current = path.join(current, part);
     const stat = lstatSync(current, { throwIfNoEntry: false });
-    if (!stat) return [before, null];
+    if (!stat) return null;
     if (stat.isSymbolicLink()) throw new Error("不读取符号链接");
     if (current === path.normalize(file) && !stat.isFile()) throw new Error("不是普通文件");
   }
-  return [before, readFileSync(current, "utf8")];
+  return readFileSync(current, "utf8");
+}
+
+function parameterRole(code, owner, line, column) {
+  if (code === "ARG005") return "匿名函数，核对回调签名";
+  if (/\*\s*$/u.test([...line].slice(0, column - 1).join(""))) return "可变参数，核对转发约定";
+  if (code !== "ARG001") return "方法，核对接口或重写约定";
+  if (/^(?:on_|handle_|callback(?:_|$))/u.test(owner)) return "回调命名，核对框架签名";
+  return "普通函数，核对调用方";
 }
 
 function pythonMetrics(file, source) {
@@ -208,13 +217,15 @@ function pythonMetrics(file, source) {
     "--stdin-filename", path.resolve(file), "-"], source));
   const functions = ruffRecords(process.cwd(), rows.filter(row => !row.code?.startsWith("ARG")));
   const hints = [];
+  const lines = source.split("\n");
   for (const row of rows) {
     if (!row.code?.startsWith("ARG")) continue;
     const line = row.location.row;
     const owner = functions.filter(fn => fn.line <= line).at(-1);
     const param = /`([^`]+)`$/u.exec(row.message)?.[1];
     if (!param) throw new Error("不能识别 Ruff 参数诊断");
-    hints.push({ line, key: [owner?.name, row.code, param], label: "未用参数候选 " + param + "，先核对回调或接口" });
+    const role = parameterRole(row.code, owner?.name, lines[line - 1], row.location.column);
+    hints.push({ line, key: [owner?.name, row.code, param], label: "未用参数候选 " + param + "（" + role + "），先核对回调或接口" });
   }
   return { functions, hints };
 }
@@ -267,23 +278,57 @@ async function frontendMetrics() {
   return { version: "ESLint " + Linter.version, measure };
 }
 
-function addedHints(file, before, after) {
+// 一个旧项只抵消一个新项，保留重复项的实际次数。
+function unmatched(items, previous, keyOf) {
   const counts = new Map();
-  for (const item of before) {
-    const key = JSON.stringify(item.key);
+  for (const item of previous) {
+    const key = keyOf(item);
     counts.set(key, (counts.get(key) || 0) + 1);
   }
-  const notes = [];
-  for (const item of after) {
-    const key = JSON.stringify(item.key);
-    const count = counts.get(key) || 0;
-    if (count) counts.set(key, count - 1);
-    else notes.push(tableRow([file, "—", item.label, "—", "—", item.line, "—"]));
-  }
-  return [...new Set(notes)];
+  return items.filter(item => {
+    const key = keyOf(item);
+    const count = counts.get(key);
+    if (!count) return true;
+    counts.set(key, count - 1);
+    return false;
+  });
 }
 
-function deltaRows(group, limit, uncertain) {
+function addedHints(file, before, after) {
+  const fresh = unmatched(after, before, item => JSON.stringify(item.key));
+  return [...new Set(fresh.map(item => tableRow([file, "—", item.label, "—", "—", item.line, "—"])))];
+}
+
+function sampleFunctions(metrics, source) {
+  const lines = source.split("\n");
+  for (const fn of metrics.functions) {
+    // 片段仅提供复核线索，不据此配对或输出源代码。
+    const sample = lines.slice(fn.line - 1, fn.line + 2).map(line => line.trim());
+    if (fn.name) sample[0] = sample[0].replace(fn.name, "");
+    fn.sample = sample.join("\n");
+  }
+  return metrics;
+}
+
+function migrationCheck(groups, incomplete) {
+  const removed = groups.filter(g => g.before.length > g.after.length).flatMap(g => g.before);
+  const candidates = [...removed, ...incomplete];
+  const files = new Set(removed.map(fn => fn.file));
+  const names = new Set(candidates.map(fn => fn.name));
+  const samples = new Set(candidates.map(fn => fn.sample));
+  return fn => files.has(fn.file) || names.has(fn.name) || samples.has(fn.sample);
+}
+
+function riskOrder(group, limit, suspect) {
+  const { before, after, name } = group;
+  if (name === null || before.length > 1 || after.length !== 1) return 2;
+  const [now] = after, [old] = before;
+  if (now.score <= limit || (old && now.score <= old.score)) return 3;
+  if (!old && suspect(now)) return 2;
+  return !old || old.score <= limit ? 0 : 1;
+}
+
+function deltaRows(group, limit, suspect) {
   const { file, name, before, after } = group;
   const row = (label, old, now) => tableRow([file, name ?? "匿名", label,
     old?.line ?? "—", old?.score ?? "—", now?.line ?? "—", now?.score ?? "—"]);
@@ -291,13 +336,15 @@ function deltaRows(group, limit, uncertain) {
     // 无法稳定配对时只列需要复核的超标项，避免把普通匿名回调全列一遍。
     if (![...before, ...after].some(item => item.score > limit)) return [];
     const reason = name === null ? "无法确认（匿名）" : "无法确认（同名）";
-    return [...before.map(old => row(reason, old)), ...after.map(now => row(reason, null, now))];
+    const key = item => JSON.stringify([item.line, item.score]);
+    return [...unmatched(before, after, key).map(old => row(reason, old)),
+      ...unmatched(after, before, key).map(now => row(reason, null, now))];
   }
   const [old] = before, [now] = after;
   if (!now) return [row("无法确认（移除、移动或拆分）", old)];
   if (!old) {
     if (now.score <= limit) return [];
-    return [row(uncertain ? "无法确认（超标，复核移动或改名）" : "新增超标", null, now)];
+    return [row(suspect(now) ? "无法确认（超标，复核移动或改名）" : "新增超标", null, now)];
   }
   if (old.score === now.score) return [];
   if (now.score < old.score) return [row("改善", old, now)];
@@ -319,22 +366,29 @@ async function changes([tool, value, ref, ...exempt]) {
       ? { version: command("ruff", ["--version"]).trim(), measure: pythonMetrics }
       : await frontendMetrics();
     const before = [], after = [], notes = [], gaps = [];
-    const empty = { functions: [], hints: [] };
+    const incomplete = [];
+    const read = (file, text) => text === null ? { functions: [], hints: [] }
+      : sampleFunctions(measure(file, text), text);
     for (const file of files) {
+      let a;
       try {
-        const [a, b] = sources(file, entries.get(file)).map(text => text === null ? empty : measure(file, text));
+        a = read(file, baselineSource(entries.get(file)));
+        const b = read(file, workingSource(file));
         before.push(...a.functions);
         after.push(...b.functions);
         notes.push(...addedHints(file, a.hints, b.hints));
       } catch (error) {
+        if (a) incomplete.push(...a.functions);
         gaps.push(tableRow([file, "—", "未测：" + error.message, "—", "—", "—", "—"]));
       }
     }
 
-    // 2. 有单侧消失或漏测时，另一侧的首次出现可能来自迁移。
+    // 2. 只对有迁移线索的函数保留疑问，同等级沿用原文件和函数顺序。
     const groups = groupsByFunction(before, after);
-    const uncertain = gaps.length > 0 || groups.some(g => g.before.length > g.after.length);
-    const details = groups.flatMap(g => deltaRows(g, limit, uncertain));
+    const suspect = migrationCheck(groups, incomplete);
+    const priority = group => riskOrder(group, limit, suspect);
+    groups.sort((a, b) => priority(a) - priority(b));
+    const details = groups.flatMap(g => deltaRows(g, limit, suspect));
     const lines = [title, version + "，范围 " + files.length + " 个文件", "",
       "| 文件 | 范围 |", "| --- | --- |",
       ...files.map(file => tableRow([file, exempt.includes(file) ? "豁免文件，重点复核" : "按基础上限"])),

@@ -280,9 +280,29 @@ OpenSpec 管“方案怎么写、怎么一步步落地”，rulemason 管“写�
 | 手动判断一个方案 | `rulemason judge --change 功能名` |
 | 单文件写后快检（供工具 Hook 或 Git Hook 调用） | `rulemason hook --file <文件>` |
 | 检查一段文字、Markdown 文件或结构化输出 | `rulemason result-check --file <文档.md> --preset hint` |
+| 对照归档前后的主规格问题（可选） | `rulemason archive-check --help` |
 | 不用了，从项目卸载 | `rulemason remove` |
 
 ## 进阶
+
+<details>
+<summary><strong>对照归档前后的严格校验</strong></summary>
+
+在同一个隔离项目根目录先留基线，再在样例变更后单独比较。两个命令分别调用本机 OpenSpec 的主规格严格校验，不执行归档或巡检。已用 OpenSpec 2.0.0 验证，需要含项目根和汇总信息的 JSON 1.0 报告。
+
+```sh
+# 先选项目外的私有临时目录，使用尚不存在的文件
+rulemason archive-check --save "$OUT/before.json"
+
+# 同一副本完成独立试验后，再运行下面这条命令
+rulemason archive-check --compare "$OUT/before.json"
+```
+
+按规格、位置、级别、消息和出现次数比较。相同问题在文件未变时记「已有」，文件改动时记「无法确认」。位置或消息变化可能同时出现「新增」和「已消失」，须核对实际改动。基线包含诊断文本和文件摘要，仅使用本人可信的本地记录，不要提交。
+
+退出 0 表示当前严格校验通过。退出 1 表示严格校验失败，即使只有旧问题也要停，保存模式仍会留下有效基线。退出 2 表示输入、工具或覆盖范围不可靠，不能据此判断。正式归档仍按原检查点执行，失败后不能借诊断继续巡检。
+
+</details>
 
 <details>
 <summary><strong>放进 CI</strong></summary>

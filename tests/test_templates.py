@@ -930,3 +930,8 @@ def test_cleanup_guidance_revisions_wording():
     ):
         assert text in section, text
 
+
+def test_verification_denial_respects_existing_permission(completion_report):
+    for phrase in ("组合命令被拒", "确认未执行", "独立的只读原命令", "明确获准", "单独执行一次",
+                   "不拆分绕权", "状态不明", "未获准或有副作用时不重试"):
+        assert phrase in completion_report
