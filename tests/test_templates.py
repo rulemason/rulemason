@@ -289,6 +289,7 @@ def test_cleanup_diagnostic_priority():
     probe = body[body.index("**复杂度探针**"):body.index("**逐函数复杂度报告**")]
     assert "--no-inline-config" in probe and "filePath" in probe
     assert "前端生产文件" in probe and "统一为仓库相对路径" in probe
+    assert "合并去重" in probe and "保留其他目录" in probe
     finish = body[body.index("6. **收尾**"):]
     assert "按「只诊断」的范围与排序重算" in finish and "不再抽样" in finish
 

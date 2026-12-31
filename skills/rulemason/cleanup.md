@@ -35,10 +35,11 @@
 
 **复杂度探针**：前端（JS、JSX、TS、TSX 与 HTML 内联脚本）的函数复杂度用本 skill 目录下的 `complexity-probe.mjs` 数，诊断、改前、改后用同一条命令与同一组参数。`<lint 目录>` 指项目前端 lint 运行的那一层，`<eslint>` 指从这里往上最近的 `node_modules/.bin/eslint`。
 
-- 取清单：在 `<lint 目录>` 用项目自己的前端 lint 加 `--format json` 跑一次，取项目 lint 实际检查过的文件清单。只留 `.js` `.mjs` `.cjs` `.jsx` `.ts` `.tsx` `.mts` `.cts` `.html`。比对时把各侧 JSON 的 `filePath` 和清单按各自的仓库根统一为仓库相对路径。诊断只与本轮范围内上述类型的前端生产文件取交集，多个 lint 目录按文件归属分别运行，汇总后仍未覆盖的前端生产文件标未测。传参时才转为相对于该侧 `<lint 目录>` 的路径。去掉探针在标准错误里报「未测」的类型（TS 只认 `typescript-eslint` 这个包），以及在被测的那棵树里不存在的文件（如这次新建的文件，改前那棵树里还没有）；这次改名或删掉的文件，用 `git diff --name-status <改前提交>` 把旧路径补进改前清单。去掉的类型与文件在汇报里写明。过滤后清单为空则跳过探针。
+- 取清单：先在每个 `<lint 目录>` 用项目自己的前端 lint 加 `--format json` 各跑一次，取项目 lint 实际检查过的文件清单。只留 `.js` `.mjs` `.cjs` `.jsx` `.ts` `.tsx` `.mts` `.cts` `.html`。把各侧 JSON 的 `filePath` 和清单按各自的仓库根统一为仓库相对路径。所有目录的清单合并去重，保留每个路径的来源目录。诊断时再与本轮范围内上述类型的前端生产文件取交集。
+- 按目录分组：每个文件只交给一个能测它的来源目录，优先用项目指定的目录，其次用最近的上级目录。去掉探针在标准错误里报「未测」的类型（TS 只认 `typescript-eslint` 这个包），以及在被测的那棵树里不存在的文件（如这次新建的文件，改前那棵树里还没有）；这次改名或删掉的文件，用 `git diff --name-status <改前提交>` 把旧路径补进改前清单。去掉的类型与文件在汇报里写明。每组传参时转为相对于该侧 `<lint 目录>` 的路径，空组跳过。
 - 运行：在被测的那棵树里与 `<lint 目录>` 同一层的目录下运行 `PROBE_ROOT=<lint 目录> PROBE_MAX=<阈值> <eslint> -c <本 skill 目录>/complexity-probe.mjs --no-inline-config --format json -o <仓库外临时文件> -- <文件清单>`。`PROBE_ROOT`、`<eslint>` 与 `-c` 都用主工作区里的绝对路径，在临时 worktree 里取改前数字时也一样，不在 worktree 里装依赖；不用 `npx eslint`，它会下载与项目不同的版本。
-- 数结果：只数 `ruleId` 为 `complexity` 的条目，得出超过阈值的函数个数与最大值；有函数超标时退出码是 1，「找不到规则定义」、未用的 disable 注释这类条目也不算失败。逐项核对 JSON 的 `filePath` 与清单，路径和数量都要一致，且没有解析失败、`File ignored`、`no matching configuration` 条目，否则这次数字不算，先查明原因。
-- 空出这一列并写明原因：项目 ESLint 低于 9、没有 `node_modules`（如 Yarn PnP），或项目的 `complexity` 配了 `variant`。
+- 数结果：只数 `ruleId` 为 `complexity` 的条目，得出超过阈值的函数个数与最大值；有函数超标时退出码是 1，「找不到规则定义」、未用的 disable 注释这类条目也不算失败。逐项核对 JSON 的 `filePath` 与清单，路径和数量都要一致，且没有解析失败、`File ignored`、`no matching configuration` 条目，否则该组数字不算，先查明原因。
+- 汇总诊断：某目录 ESLint 低于 9、没有 `node_modules`（如 Yarn PnP）、`complexity` 配了 `variant` 或运行失败时，写明原因，保留其他目录的有效结果。将前端生产清单减去实测成功的路径，差集标未测。部分覆盖的模块按「只诊断」处理。
 
 **逐函数复杂度报告**（修一个模块时用）：按语言、按侧把原始输入保存到本轮证据目录，供汇报复算。记录改前与改后的提交、工作区状态、工具版本、物理仓库根（`pwd -P`）、预期及实测文件清单、未测范围。两侧使用同版工具和同一选取口径。下列命令中的文件清单逐个传参，保留有空格的路径。
 - Python：在每侧用 `ruff check --isolated --show-files -- <文件清单>` 核对实际文件，再用 `ruff check --isolated --ignore-noqa --select C901 --config 'lint.mccabe.max-complexity=0' --output-format json -- <文件清单>` 保存原始 JSON。这样文件豁免与行内豁免都不会藏住函数。Ruff 的空数组本身不能证明测过哪些文件。
