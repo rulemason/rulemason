@@ -7,7 +7,7 @@ import shlex
 from collections import defaultdict
 from dataclasses import dataclass, replace
 from enum import IntEnum
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import yaml
@@ -360,6 +360,24 @@ def _pytest_selection(args: tuple[str, ...]) -> tuple[str, ...]:
     ))
 
 
+def _pytest_target_scope(actual: str, required: str) -> State:
+    # 按路径和节点边界比较，避免把相似目录名或类名当成父级。
+    path, _, node = actual.partition("::")
+    expected, _, case = required.partition("::")
+    if any(not p or p.startswith(("-", "@")) or re.search(r"[$*?\[]", p) for p in (path, expected)):
+        return State.UNKNOWN
+    source, target = PurePosixPath(path), PurePosixPath(expected)
+    if ".." in source.parts or ".." in target.parts or source.is_absolute() != target.is_absolute():
+        return State.UNKNOWN
+    if not node and target.is_relative_to(source):
+        return State.PRESENT
+    if source == target and (node == case or case.startswith(node + "::")):
+        return State.PRESENT
+    if source.is_relative_to(target) and (source != target or not case or node.startswith(case + "::")):
+        return State.UNKNOWN
+    return State.MISSING
+
+
 def _test_match(words: tuple[str, ...], target: tuple[str, ...]) -> State:
     if words[0] != "pytest" or (target[0] != "pytest" and target != ("make", "test")):
         if words[:len(target)] != target:
@@ -375,11 +393,9 @@ def _test_match(words: tuple[str, ...], target: tuple[str, ...]) -> State:
         return State.UNKNOWN
     if actual == required:
         return State.PRESENT
-    # 2. 明确换了目标目录可报缺项，其余差异不能证明两个范围相同。
-    if len(actual) == len(required) == 1 and not any(
-        arg.startswith("-") for arg in (actual[0], required[0])
-    ):
-        return State.MISSING
+    # 2. 仅单个静态目标可比较包含关系，多目标和额外筛选保留待核实。
+    if len(actual) == len(required) == 1:
+        return _pytest_target_scope(actual[0], required[0])
     return State.UNKNOWN
 
 

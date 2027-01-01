@@ -381,3 +381,21 @@ def test_failure_evidence_from_direct_command(tmp_path, command, reasons):
         assert len(notices) == 1 and all(reason in notices[0] for reason in reasons)
     else:
         assert not notices
+
+
+@pytest.mark.parametrize("required,run,label", [
+    ("tests/api", "tests", ""),
+    ("tests/api", "./tests/api/", ""),
+    ("tests/api/test_order.py::test_buy", "tests/api/test_order.py", ""),
+    ("tests/a.py::TestCart::test_add", "tests/a.py::TestCart", ""),
+    ("tests/api/test_order.py::test_buy", ".", ""),
+    ("tests/api", "tests/api_v2", "缺少"),
+    ("tests/a.py::TestCartExtra", "tests/a.py::TestCart", "缺少"),
+    ("tests", "tests/api", "无法确认"),
+    ("tests/api", "tests -k smoke", "无法确认"),
+    ("tests/api", "tests/*", "无法确认"),
+])
+def test_pytest_target_scope(tmp_path, required, run, label):
+    table = f"| 测试 | `pytest {required}` |"
+    result = inspect_ci(tmp_path, workflow(f"- run: pytest {run}\n- run: rulemason check"), table)
+    assert result == ([f"PR：{label}测试（命令表：pytest {required}）"] if label else [])
