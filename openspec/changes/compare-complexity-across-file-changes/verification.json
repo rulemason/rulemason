@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "change": "compare-complexity-across-file-changes",
+  "scope": "compare-complexity-across-file-changes 本地工作区",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "uv run pytest 共 1411 项通过，零跳过"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "独立审查两轮，单侧为空与跨范围候选均已修复并回归"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check . 通过"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate compare-complexity-across-file-changes --strict 通过"
+    }
+  ],
+  "before": {
+    "count": 16,
+    "failures": [
+      { "id": "test_rename[False]", "reason": "已完整测量却因文件清单不同被拒", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_rename[True]", "reason": "已完整测量却因文件清单不同被拒", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_file_count_is_not_improvement[True]", "reason": "已完整测量却因文件清单不同被拒", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_file_count_is_not_improvement[False]", "reason": "已完整测量却因文件清单不同被拒", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_uncertain_move[changed]", "reason": "清单不同时未解释待核对路径", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_uncertain_move[mode]", "reason": "清单不同时未解释待核对路径", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_uncertain_move[ambiguous]", "reason": "清单不同时未解释待核对路径", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_uncertain_move[group]", "reason": "清单不同时未解释待核对路径", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_uncertain_move[outside]", "reason": "清单不同时未解释待核对路径", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_uncertain_move[untracked]", "reason": "清单不同时未解释待核对路径", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_uncertain_move[score]", "reason": "清单不同时未解释待核对路径", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_incomplete_coverage[stale]", "reason": "清单变化先行拦截，未核实失效文件", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_one_empty_side[True]", "reason": "空侧使新增明细丢失", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_one_empty_side[False]", "reason": "空侧使移除明细丢失", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_two_destinations", "reason": "忽略未跟踪的范围外候选", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_independent_renames_with_identical_content", "reason": "Git 同时配对两处改名，忽略范围外两端", "rerun": "passed", "evidence": "专项与全量 pytest 通过" }
+    ]
+  }
+}

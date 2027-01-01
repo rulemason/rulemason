@@ -367,12 +367,18 @@ rulemason update            # 刷新项目里的副本和入口：每个项目�
 ```json
 {
   "schema": 1,
-  "before": {"tool":"eslint","version":"10.17.0","probeMax":0,"limit":15,"root":"/old","files":["lib/a.js"],"exit":1,"sha256":"<SHA-256>"},
-  "after": {"tool":"eslint","version":"10.17.0","probeMax":0,"limit":15,"root":"/new","files":["lib/a.js"],"exit":0,"sha256":"<SHA-256>"}
+  "before": {"tool":"eslint","population":"production","version":"10.17.0","probeMax":0,"limit":15,"root":"/old","files":["lib/a.js"],"exit":1,"sha256":"<SHA-256>"},
+  "after": {"tool":"eslint","population":"production","version":"10.17.0","probeMax":0,"limit":15,"root":"/new","files":["lib/a.js"],"exit":0,"sha256":"<SHA-256>"}
 }
 ```
 
-填写实际绝对根目录、版本、退出码、预期仓库相对路径及原始字节的 SHA-256 小写十六进制摘要。ESLint 逐文件取 filePath。Ruff 用 `tool=ruff`、`limit=10`，另将两侧同清单的 `ruff check --isolated --show-files -- <文件…>` 原样存为 before.txt 和 after.txt，各自填写 showSha256。先检查标准错误。无对象时不启动工具，存空数组和空清单，Ruff 另存空文本，exit 填 0。
+填写实际绝对根目录、版本、退出码、预期仓库相对路径及原始字节的 SHA-256 小写十六进制摘要。ESLint 逐文件取 filePath。Ruff 用 `tool=ruff`、`limit=10`，另将两侧各自清单的 `ruff check --isolated --show-files -- <文件…>` 原样存为 before.txt 和 after.txt，各自填写 showSha256。先检查标准错误。无对象时不启动工具，存空数组和空清单，Ruff 另存空文本，exit 填 0。
+
+生产清理在 complexity.json 两侧写 `"population":"production"`。与队列使用相同的 tests、production 路径数组，显式生产优先，排除生成副本。要同时测测试文件则写 `"population":"with-tests"`，分别查看每侧 groups.production 和 groups.tests 的 files、over。没有对象的组其 over 为 null。两侧使用相同分类，不因已排队或已完成而省略范围内目标。
+
+省略 population 或写 all 表示按语言全量取数，不接受额外分类标记。每侧 over 仅描述该侧总量。引用生产读数须核对 productionUsable，并只引用生产组。
+
+文件清单变化时先核实两侧快照。按 comparison 中的 common、renamed 核对同路径和纯改名，用 paired 对比各组超限数。纯改名要求组内对应的内容在两侧范围内唯一，模式、分组和函数读数一致。added 和 removed 分列新增和移除的文件及超限数，不能直接用两侧总量相减。一侧为空时仍列出另一侧增删，不计算改善。范围外同时有同语言增删时，可能的改名保留待核对。出现 review 时按路径核对迁移、同内容候选或工具设置，暂不引用改善。查重仍要求生产清单相同才计算差值。
 
 按 measurement 查看两侧。只有 measured 可比较，not_applicable 表示无对象，failed 表示工具失败，unverified 表示证据不足或口径不符。核对 gaps，未测不填零。旧的六个参数仍可回读，不能证明覆盖范围。
 
@@ -389,6 +395,19 @@ node "$skill/cleanup-report.mjs" stats "$base" src --complexity "$dir"
 将 skill、base、dir 分别设为技能目录、固定起点提交全号、证据目录。两条快照命令分别在改前和改后执行。查重把 complexity 换成 duplicates，复算用 `duplicates "$dir" --base "$base" src`。范围可传多个仓库相对路径，顺序保持相同。改前目标必须与基线提交相同。采集复杂度快照时 root 必须等于取数工作区的物理根目录。改后以当前提交和工作区普通文件为准，包含未跟踪且未忽略的目标。仅核对适用语言，查重另按生产范围筛选。
 
 只在 usable 为真时引用本次改善。binding 中 matched 表示相符，unbound 表示无绑定或不可比，stale 表示失效。根据 changed 与 reasons 在受影响范围重新取数。历史表格及 delta 可离线查看。快照核对文件内容、模式和记录，不能证明执行过程或防止协同篡改。
+
+**跨提交复核隔离 Ruff（可选）**
+
+只在可信环境中使用原生 Ruff 可执行文件。将 ruffBin 设为它的绝对路径。两侧均用同一个版本，按各侧 files 顺序显式传入所有目标。分别保存以下两条命令的标准输出，检查标准错误、退出码和摘要。
+
+```sh
+"$ruffBin" check --isolated --no-cache --show-files -- src/a.py
+"$ruffBin" check --isolated --no-cache --ignore-noqa --select C901 --config lint.mccabe.max-complexity=0 --output-format json -- src/a.py
+```
+
+在上面的两条 metric-snapshot 和一条 stats 命令中，紧接子命令插入 `--verify-ruff "$ruffBin"`，再接固定的 "$base"。采集时会重跑版本和两条隔离命令，每次限时 10 秒。采集期间不要编辑目标。隔离参数不读取项目的 Ruff 配置。复核只读程序摘要、快照、原始输出及当前目标，不执行证据中的命令。
+
+改前必须在基线提交采集。改后采集提交须位于基线至当前提交的历史中。复核成功时 binding.revalidated 显示原提交和当前提交，仍须核对 usable。根据 differences 区分新增、删除、内容和模式变化。工具或参数不符、旧证据、查重和前端遇到提交变化时须重测。复用读数不代表暂存或拟稿检查通过。
 
 **复算查重结果**
 

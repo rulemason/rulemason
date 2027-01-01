@@ -1,0 +1,55 @@
+{
+  "schema": 1,
+  "change": "revalidate-cleanup-metrics-across-commits",
+  "scope": "revalidate-cleanup-metrics-across-commits 本地工作区",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "uv run pytest 共 1430 项通过，零跳过"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "独立审查两轮，补单侧失败反例，复核六项通过"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check . 通过"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate revalidate-cleanup-metrics-across-commits --strict 通过"
+    }
+  ],
+  "before": {
+    "count": 17,
+    "failures": [
+      { "id": "test_commit_and_target_diagnostics", "reason": "提交不符提前返回，遗漏文件差异", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_revalidate[docs]", "reason": "旧入口不接受隔离 Ruff 取证选项", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_revalidate[source]", "reason": "旧入口不接受隔离 Ruff 取证选项", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_revalidate[config]", "reason": "旧入口不接受隔离 Ruff 取证选项", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_stale[branch]", "reason": "旧入口不接受隔离 Ruff 取证选项", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_stale[unavailable]", "reason": "旧入口不接受隔离 Ruff 取证选项", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_stale[dependency]", "reason": "旧入口不接受隔离 Ruff 取证选项", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_stale[parameters]", "reason": "旧入口不接受隔离 Ruff 取证选项", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_stale[before]", "reason": "旧入口不接受隔离 Ruff 取证选项", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_stale[input]", "reason": "旧入口不接受隔离 Ruff 取证选项", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_stale[content]", "reason": "旧入口不接受隔离 Ruff 取证选项", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_stale[deleted]", "reason": "旧入口不接受隔离 Ruff 取证选项", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_stale[mode]", "reason": "旧入口不接受隔离 Ruff 取证选项", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_stale[added]", "reason": "旧入口不接受隔离 Ruff 取证选项", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_stale[base]", "reason": "旧入口不接受隔离 Ruff 取证选项", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_snapshot_head_cannot_be_reassigned", "reason": "改写快照提交号仍可复用", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_failed_side_preserves_other_diagnostics", "reason": "一侧缺少工具记录时丢失另一侧诊断", "rerun": "passed", "evidence": "专项与全量 pytest 通过" }
+    ]
+  }
+}
