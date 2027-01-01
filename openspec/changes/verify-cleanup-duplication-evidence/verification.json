@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "change": "verify-cleanup-duplication-evidence",
+  "scope": "verify-cleanup-duplication-evidence 本地工作区",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "uv run pytest 共 1308 项通过，零跳过"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "两项阻断复现并修复，复审无阻断，三个反例已通过隔离变异检查"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check . 通过"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate verify-cleanup-duplication-evidence --strict 通过"
+    }
+  ],
+  "before": {
+    "count": 39,
+    "failures": [
+      { "id": "test_raw_pair_delta", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_native_groups", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_missing_is_not_zero[failed]", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_missing_is_not_zero[not_run]", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_run[change0]", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_run[change1]", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_run[change2]", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_run[change3]", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_run[change4]", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_run[change5]", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_run[change6]", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_run[change7]", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_run[change8]", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_run[change9]", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_run[change10]", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_run[change11]", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_bad_report[sources]", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_bad_report[lines]", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_bad_report[file]", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_bad_report[tokens]", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_bad_report[total]", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_bad_report[repeat]", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_bad_report[missing]", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_bad_report[link]", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_no_comparison[tool]", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_no_comparison[context]", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_no_comparison[files]", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_pylint[other]", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_pylint[message]", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_pylint[outside]", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_pylint[exit]", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_pylint[empty]", "reason": "旧入口提示需要仓库相对路径，无法复算查重证据", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_uncertain_coverage[alias]", "reason": "文件别名有歧义仍计数", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_uncertain_coverage[second]", "reason": "第二份区间过短仍计数", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_uncertain_coverage[truncated]", "reason": "截断的正文仍计组", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_contradictory_native_details[formats]", "reason": "分语言摘要与明细冲突仍计数", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_contradictory_native_details[tokens]", "reason": "重复 token 总数冲突仍计数", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_contradictory_native_details[range]", "reason": "额外区间被当成正文", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_contradictory_native_details[short]", "reason": "正文短于首区间仍计组", "rerun": "passed", "evidence": "专项与全量 pytest 通过" }
+    ]
+  }
+}

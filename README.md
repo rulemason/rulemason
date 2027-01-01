@@ -350,9 +350,35 @@ rulemason update            # 刷新项目里的副本和入口：每个项目�
 
 要核对顺序，在可信仓库根运行 `node "<技能目录>/cleanup-report.mjs" queue [模块…]`。省略模块时按顶层目录或文件分组，显式路径用不重叠的仓库相对路径。用 `--tests 路径` 或 `--production 路径` 校正测试分类，点名测试时加 `--include-tests`。只对抽样为低的模块传 `--low 模块`。收尾用 `--after 路径` 临时排除刚做完的范围，忽略低潜力标签。路径选项可重复。
 
+显式生产范围优先于测试范围。按 `testData`、`resources`、`configuration` 和 `unsupported` 核对测试数据、文档资源、配置模板和未知文件。混入未支持的生产语言时先复核，配置模板和无后缀文件在收尾前核实。HTML 无脚本或只有明确的外链时列入 `noInline`，不读取外链。简单的内联脚本可用 `--frontend` 单独测量，复杂标签或解析失败保留缺口。
+
 脚本只读 Git 与工作区，用本机 Ruff 检查 Python，软指标按项目豁免统计 ARG、ERA、BLE、S110、T201。仅在可信环境加 `--frontend` 加载本地 ESLint 测量 JS 和 TS 系列。`softGaps` 单列软指标缺口。其他条件相同时，缺行数的模块排在有行数的模块之后。核对 `gaps`、`uncertain` 和实际生产清单，其他文件类型、查重和抽样需另查。未测显示 `null`，部分测到超标时 `lowerBound` 为真。单独传 `.` 等同省略模块。`coverage` 按范围列出扫描数、生成副本数、支持及未支持的文件数。队列的 `next.code` 为 `review` 时，按路径和原因核对范围、历史或缺测项，再重新诊断。按 `cleanup` 进入计划，按 `commit` 先检查待提交路径，按 `none` 结束本轮。脚本不会安装工具、提交或保存队列。
 
 清理队列和增量审查中，每次 Ruff 调用限时 10 秒。超时会终止进程并标明未测。仅软指标超时时，仍保留已测的复杂度。
+
+**复算查重结果**
+
+在仓库根运行 `node "<技能目录>/cleanup-report.mjs" duplicates <仓库外证据目录>`。脚本离线只读，不运行查重工具。先按 cleanup.md 逐侧留存 jscpd 的 jscpd-report.json 或 Pylint 的 JSON 标准输出，分别原样命名为 `before.json` 和 `after.json`。查重输出可能包含源码，不要提交。另存 `comparison.json`，例如下面只有改前实测的记录。
+
+```json
+{
+  "schema": 1,
+  "before": {
+    "status": "measured", "tool": "jscpd", "version": "5.4.2",
+    "params": {"minLines": 5, "minTokens": 50},
+    "files": ["src/a.py", "src/b.py"], "tests": ["tests"],
+    "context": "default", "complete": true, "exit": 0, "sha256": "<SHA-256>"
+  },
+  "after": {"status": "not_run", "reason": "offline"},
+  "manual": []
+}
+```
+
+把 SHA 占位符换成对应原始文件的 SHA-256 小写十六进制值。改后实测时按同样格式填写 after。files 是实际传入的非空生产清单，使用仓库相对路径。tests 可另列测试目录。仅在确认覆盖完整、无工具错误时填 complete 为 true。context 记录影响检测的配置标识，两次保持同一口径。未运行或失败填 not_run 或 failed 和原因。
+
+jscpd 5.4.2 成功退出码为 0，按重复对和逐对行数之和统计，重叠行可能重复计数。Pylint 4.1.3 使用 `"tool":"pylint","version":"4.1.3","params":{"minSimilarityLines":5}`，仅传 Python 文件，使用 `--output-format=json`，仅有 R0801 时退出码为 8，无命中为 0。只统计重复组。
+
+实测为 measured，无法核实为 incomplete。仅两侧实测可比时 delta 为改后减改前，否则为 null。读取成功仍需核对每侧状态和原因。工具结果仅为检测下限，manual 单列人工发现。摘要绑定原始字节，无法证明工具实际执行、原始清单完整或配置声明真实。
 
 <!-- TODO R5: recording of an existing-project baseline. Do not publish problem counts until recorded. -->
 

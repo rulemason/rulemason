@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "change": "refine-cleanup-coverage-classification",
+  "scope": "refine-cleanup-coverage-classification 本地工作区",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "uv run pytest 共 1267 项通过，零跳过"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "首轮两项阻断均复现并修复，复审无阻断，变量误报修正后全量通过"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check . 通过"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate refine-cleanup-coverage-classification --strict 通过"
+    }
+  ],
+  "before": {
+    "count": 15,
+    "failures": [
+      { "id": "test_test_data_is_separate", "reason": "测试数据或资源触发复核且缺少分类明细", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_explicit_priority", "reason": "测试数据或资源触发复核且缺少分类明细", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_docs_and_config", "reason": "测试数据或资源触发复核且缺少分类明细", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_mixed_languages[go]", "reason": "混入其他生产语言仍推荐清理", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_mixed_languages[rs]", "reason": "混入其他生产语言仍推荐清理", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_mixed_languages[java]", "reason": "混入其他生产语言仍推荐清理", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_external_only", "reason": "缺少无内联页面分类", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_ambiguous_or_invalid[<script>bad (</script>]", "reason": "缺少无内联页面分类", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_ambiguous_or_invalid[<script>broken]", "reason": "缺少无内联页面分类", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_ambiguous_or_invalid[<script type=\"custom\">x</script>]", "reason": "缺少无内联页面分类", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_ambiguous_or_invalid[<!-- <script>x</script> -->]", "reason": "缺少无内联页面分类", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_inline_script", "reason": "内联超标数缺测", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_pending_html", "reason": "仅外链页面的待提交路径丢失", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_raw_element_handler", "reason": "嵌入框架的事件属性未保留缺口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_inline_script_one", "reason": "复审发现普通变量 one 被误作事件属性", "rerun": "passed", "evidence": "专项与全量 pytest 通过" }
+    ]
+  }
+}
