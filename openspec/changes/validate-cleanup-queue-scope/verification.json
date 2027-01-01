@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "change": "validate-cleanup-queue-scope",
+  "scope": "validate-cleanup-queue-scope 本地工作区",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "uv run pytest 共 1240 项通过，零跳过"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "两轮独立静态核验，修复待提交动作掩盖历史疑点，复审六项通过"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check . 通过"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate validate-cleanup-queue-scope --strict 通过"
+    }
+  ],
+  "before": {
+    "count": 18,
+    "failures": [
+      { "id": "test_root_to_draft", "reason": "显式根目录返回点号", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_top_level[\\u5165\\u53e3 \\u6587\\u4ef6.py]", "reason": "显式根目录返回点号", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_top_level[.hidden/one.py]", "reason": "显式根目录返回点号", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_module_in_plan", "reason": "未拒绝不合规的模块路径", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_derived_scope_must_be_valid", "reason": "未拒绝不合规的模块路径", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_incomplete_scope[args0]", "reason": "范围缺失或不支持仍给出结束或清理建议", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_incomplete_scope[args1]", "reason": "范围缺失或不支持仍给出结束或清理建议", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_incomplete_scope[args2]", "reason": "范围缺失或不支持仍给出结束或清理建议", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_incomplete_scope[args3]", "reason": "范围缺失或不支持仍给出结束或清理建议", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_mixed_scope_and_low", "reason": "未提供覆盖统计", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_copies_and_tests", "reason": "未提供覆盖统计", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_unresolved_history[cleanup-step): src \\u7b2c 1 \\u6b65]", "reason": "历史或测量待核实仍建议清理", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_unresolved_history[cleanup): src old title]", "reason": "历史或测量待核实仍建议清理", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_unresolved_history[cleanup): src\\n\\nCleanup-Deferred: broken]", "reason": "历史或测量待核实仍建议清理", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_shallow_queue", "reason": "历史或测量待核实仍建议清理", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_missing_metric_vs_pending", "reason": "历史或测量待核实仍建议清理", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_after_excludes_step_history", "reason": "本轮排除的阶段历史阻塞下一项", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_dirty_step_needs_review", "reason": "待提交提示掩盖未结束的分步记录", "rerun": "passed", "evidence": "专项与全量 pytest 通过" }
+    ]
+  }
+}

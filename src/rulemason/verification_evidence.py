@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -10,6 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 
 from rulemason import result_check as rc
 
+ARCHIVE_NAME = re.compile(r"^(\d{4}-\d{2}-\d{2})-")
+LEGACY_IDENTITY = "旧归档未声明 change，无法确认归属"
 _LIMITS = "只核对记录完整性和一致性，未执行命令，无法证明记录真实。"
 _LABELS = {"passed": "通过", "failed": "失败", "not_run": "未执行",
            "not_applicable": "不适用", "no_changes": "无检查对象"}
@@ -116,6 +120,9 @@ def _before_items(record: _Record) -> list[rc.ItemResult]:
 @dataclass
 class VerificationReport(rc.CheckReport):
     outcome: str = "invalid"
+    legacy_identity: bool = False
+    identity_mismatch: bool = False
+    undeclared: tuple[str, ...] = ()
     counts: dict[str, int] = field(default_factory=dict)
     retry: list[dict[str, str]] = field(default_factory=list)
 
@@ -159,19 +166,49 @@ def _read_record(path: Path) -> _Record:
     return record
 
 
+def in_archive(directory: Path) -> bool:
+    return directory.absolute().parent.parts[-3:] == ("openspec", "changes", "archive")
+
+
+def _archived_name(directory: Path) -> str | None:
+    """仅识别标准归档路径，保留名称本身的日期，不递归去前缀。"""
+    if not in_archive(directory):
+        return None
+    match = ARCHIVE_NAME.match(directory.name)
+    if not match:
+        return None
+    try:
+        date.fromisoformat(match[1])
+    except ValueError:
+        return None
+    return directory.name[match.end():] or None
+
+
+def _archive_identity(directory: Path, record: _Record) -> tuple[bool, bool]:
+    """返回旧格式和归属不符两种状态。显式空值不能享受旧格式兼容。"""
+    original = _archived_name(directory)
+    if "change" not in record.model_fields_set and original is not None:
+        return True, False
+    return False, record.change is None or record.change not in (directory.name, original)
+
+
 def load_evidence(path: Path, *, archive: bool = False) -> VerificationReport:
     if archive and (not path.is_file() or path.resolve() != path.absolute()):
         raise ValueError("归档记录路径无效")
     record = _read_record(path)
     required = set(record.required)
     archive_gaps = []
+    legacy = mismatch = False
+    undeclared = []
     if archive:
-        if not record.change or record.change != path.absolute().parent.name:
+        legacy, mismatch = _archive_identity(path.absolute().parent, record)
+        if mismatch:
             archive_gaps.append(rc.ItemResult("change", rc.STATUS_UNKNOWN, "变更名称缺失或与所在目录不符"))
         for key in ("tests", "review"):
-            if key not in required:
+            if not legacy and key not in required:
+                undeclared.append(key)
                 archive_gaps.append(rc.ItemResult(key, rc.STATUS_UNKNOWN, "归档必需项未声明"))
-                required.add(key)
+            required.add(key)
     missing = required.difference(row.id for row in record.checks)
     items = [_assess(row, row.id in required) for row in record.checks]
     counts = dict.fromkeys(_LABELS, 0)
@@ -187,12 +224,14 @@ def load_evidence(path: Path, *, archive: bool = False) -> VerificationReport:
     before = _before_items(record)
     items.extend(before)
     items.extend(archive_gaps)
-    outcome = _outcome(record, items, missing, before)
+    # 旧记录缺少新要求的检查时仍不通过，但保留原始空比较结论。
+    outcome = _outcome(record, items, missing.intersection(record.required) if legacy else missing, before)
     if archive_gaps and outcome == "no_changes":
         outcome = "incomplete"
     ok = outcome == "passed"
     return VerificationReport(rc.SCHEMA, ok, rc.EXIT_OK if ok else rc.EXIT_NOT_PASS,
-                              items, scope=record.scope, limits=_LIMITS,
+                              items, scope=record.scope, limits=_LIMITS + (LEGACY_IDENTITY if legacy else ""),
+                              legacy_identity=legacy, identity_mismatch=mismatch, undeclared=tuple(undeclared),
                               outcome=outcome, counts=counts, retry=_retry_steps(record))
 
 

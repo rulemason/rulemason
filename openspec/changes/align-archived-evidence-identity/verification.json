@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "change": "align-archived-evidence-identity",
+  "scope": "align-archived-evidence-identity 本地工作区",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "uv run pytest 共 1217 项通过，零跳过"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "独立审查两轮，修复日期与声明提示问题，复核六项通过"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check . 通过"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate align-archived-evidence-identity --strict 通过"
+    }
+  ],
+  "before": {
+    "count": 11,
+    "failures": [
+      { "id": "test_before_and_after[feature]", "reason": "归档后新增日期前缀导致误拒", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_before_and_after[2025-03-20-feature]", "reason": "归档后新增日期前缀导致误拒", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_archive_name[2026-01-10-work-other-1]", "reason": "巡检未识别归属或声明缺口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_archive_name[2026-01-10-2025-12-25-work-work-1]", "reason": "巡检未识别归属或声明缺口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_archive_name[2026-02-30-work-work-1]", "reason": "巡检未识别归属或声明缺口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_archive_name[2026-01-10-work-None-1]", "reason": "巡检未识别归属或声明缺口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_archive_name[2026-01-10-work-work-0]", "reason": "归档后新增日期前缀导致误拒", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_legacy_without_identity", "reason": "旧记录未兼容", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_mixed_inspection", "reason": "巡检未识别归属或声明缺口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_bad_date_cannot_claim_legacy", "reason": "非法日期误用旧格式", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_declared_required_even_with_passing_results", "reason": "未指出缺失的必需声明", "rerun": "passed", "evidence": "专项与全量 pytest 通过" }
+    ]
+  }
+}

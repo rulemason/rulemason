@@ -81,7 +81,6 @@ METADATA_LINE = re.compile(r"^\*\*[^*]+\*\*:")          # **ID**: 一类元数�
 DELTA_HEADING = re.compile(r"^## (ADDED|MODIFIED|REMOVED|RENAMED) Requirements\s*$", re.M)
 MIN_ARCHIVED = 3                                            # 判断层至少要这么多已归档 change 作测试用例
 JUDGE_SCOPE = "判断审 OpenSpec 方案、界面文案与直接改动的说明"
-ARCHIVE_NAME = re.compile(r"^(\d{4}-\d{2}-\d{2})-")       # openspec archive 生成的归档目录名：日期前缀
 TASK_BOX = re.compile(r"^\s*-\s+\[([^\]]*)\]", re.M)       # tasks.md 的勾选框；框内去掉空白后是 x 或 X 才算完成
 GATE_LABEL = "最近归档的检查点记录"
 LEGACY_NOTE = "无结构化记录的归档仅核对文字，不能证明实际执行"
@@ -311,7 +310,7 @@ def dated_archives(root: Path, since: str | None) -> list[tuple[str, Path]]:
     """(日期, 目录)：openspec 生成的归档里日期晚于 since 的；since 为 None 时不筛。接入当天的按接入前算，分不清先后。"""
     dated = []
     for p in archive_dirs(root):
-        m = ARCHIVE_NAME.match(p.name)
+        m = verification_evidence.ARCHIVE_NAME.match(p.name)
         if m and (since is None or m.group(1) > since):
             dated.append((m.group(1), p))
     return dated
@@ -327,14 +326,24 @@ def _regular_record(path: Path) -> bool:
     return True
 
 
-def _structured_gates(path: Path) -> list[str] | None:
+def _gate_note(notes: dict[str, str] | None, note: str) -> None:
+    if notes is not None and note not in notes.get(GATE_LABEL, ""):
+        notes[GATE_LABEL] = "，".join(filter(None, (notes.get(GATE_LABEL), note)))
+
+
+def _structured_gates(path: Path, notes: dict[str, str] | None) -> list[str] | None:
     try:
         if not _regular_record(path):
             return None
-        report = verification_evidence.load_evidence(path)
-    except (ValueError, OSError):
+        report = verification_evidence.load_evidence(path, archive=verification_evidence.in_archive(path.parent))
+    except (ValueError, OSError, RuntimeError):
         return ["verification.json 无效（invalid）"]
     problems = []
+    if report.legacy_identity:
+        _gate_note(notes, verification_evidence.LEGACY_IDENTITY)
+    problems.extend(f"verification.json {key} 未声明为必需项" for key in report.undeclared)
+    if report.identity_mismatch:
+        problems.append("verification.json 变更名称与归档目录不符")
     if not report.overall_pass:
         problems.append(f"verification.json 核验未通过（{report.outcome}）")
     passed = {row.id for row in report.items if row.status == STATUS_PASS}
@@ -351,7 +360,7 @@ def _missing_mentions(text: str) -> list[str]:
 def _gate_problems(change: Path, notes: dict[str, str] | None) -> list[str]:
     if change.is_symlink() or change.parent.is_symlink():
         return ["归档目录为链接，未读取"]
-    record = _structured_gates(change / "verification.json")
+    record = _structured_gates(change / "verification.json", notes)
     problems = [] if record is None else record
     report = change / "verification.md"
     try:
@@ -361,8 +370,7 @@ def _gate_problems(change: Path, notes: dict[str, str] | None) -> list[str]:
     except (ValueError, OSError):
         return [*problems, "verification.md 无法读取"]
     if record is None:
-        if notes is not None:
-            notes[GATE_LABEL] = LEGACY_NOTE
+        _gate_note(notes, LEGACY_NOTE)
         missing = _missing_mentions(text)
         if missing:
             problems.append(f"verification.md 没有写到{'、'.join(missing)}")
@@ -1439,8 +1447,9 @@ def render(root: Path, report: Report, nxt: Next) -> str:
     lines += ["", "## 巡检"]
     for name, items in report.findings:
         summary = "" if items else report.notes.get(name, "一致")
-        if name == GATE_LABEL and report.notes.get(name) == LEGACY_NOTE:
-            summary = LEGACY_NOTE if items else f"一致（{LEGACY_NOTE}）"
+        if name == GATE_LABEL and (note := report.notes.get(name)) and any(
+                label in note for label in (LEGACY_NOTE, verification_evidence.LEGACY_IDENTITY)):
+            summary = note if items else f"一致（{note}）"
         lines.append(f"- {name}：{summary}")
         lines += [f"  - {i}" for i in items]
     return "\n".join(lines)

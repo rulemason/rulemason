@@ -236,6 +236,10 @@ function cleanLine(value) {
   return present(value) && value === value.trim() && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value);
 }
 
+function validModule(path) {
+  return cleanLine(path) && valid(path) && !path.includes("\\");
+}
+
 function containsDirectory(parent, child) {
   const path = relative(parent, child);
   return !isAbsolute(path) && path !== ".." && !path.startsWith(".." + sep);
@@ -287,6 +291,26 @@ function checkIds(ids) {
   }
 }
 
+// 独立复算和最终验收读全程，中间拟稿只索取截至当前步的记录。
+function runStep(file) {
+  return file.startsWith("final/") ? Infinity : Number(file.slice(5, file.indexOf("/")));
+}
+
+function checkSteps(plan) {
+  if (plan.steps !== undefined && (!Number.isSafeInteger(plan.steps) || plan.steps < 1)) {
+    throw new Error("总步数无效");
+  }
+  const map = plan.stepRequired;
+  if (map === undefined) return;
+  if (!map || typeof map !== "object" || Array.isArray(map) || !plan.steps) throw new Error("阶段清单无效");
+  for (const [key, ids] of Object.entries(map)) {
+    checkIds(ids);
+    if (!/^[1-9]\d*$/u.test(key) || Number(key) >= plan.steps || !ids.length
+        || ids.some(id => !plan.required.includes(id))) throw new Error("阶段编号或验收范围无效");
+    ids.sort();
+  }
+}
+
 function loadPlan(root) {
   const plan = readEvidence(root, "baseline/plan.json");
   checkIds(plan.required);
@@ -294,25 +318,29 @@ function loadPlan(root) {
   checkIds(plan.finalRequired);
   if (plan.finalRequired.some(id => !plan.required.includes(id))) throw new Error("最终清单超出计划");
   if (!cleanLine(plan.base) || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(plan.base)
-      || !cleanLine(plan.scope) || !valid(plan.scope) || !plan.required.length
+      || !validModule(plan.scope) || !plan.required.length
       || !Array.isArray(plan.runs) || !plan.runs.length) throw new Error("计划缺少有效起点、范围或清单");
   if (plan.adjustments !== undefined && !Array.isArray(plan.adjustments)) throw new Error("计划调整记录无效");
+  checkSteps(plan);
   const files = new Set();
   for (const { file, command } of plan.runs) {
     if (!cleanLine(file) || !/^(step [1-9]\d*|final)\/[^/\\]+\.json$/u.test(file)
         || files.has(file) || !cleanLine(command)) throw new Error("运行路径或命令无效、重复");
+    if (!file.startsWith("final/") && (!Number.isSafeInteger(runStep(file)) || runStep(file) > plan.steps)) {
+      throw new Error("运行步骤超出计划");
+    }
     files.add(file);
   }
   return plan;
 }
 
-function loadRun(root, plan, { file, command }, gaps, requireFinal, snapshots) {
+function loadRun(root, plan, { file, command }, gaps, step, snapshots) {
   let run;
   try {
     run = readEvidence(root, file);
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
-    if (requireFinal || !file.startsWith("final/")) gaps.push(file + " 未存档");
+    if (runStep(file) <= step) gaps.push(file + " 未存档");
     return [];
   }
   if (run.base !== plan.base || run.scope !== plan.scope || run.command !== command
@@ -365,14 +393,54 @@ function finalStatus(sources, required) {
   return latest.verified ? latest.status : "unverified";
 }
 
-function evidence(head, root, plan = loadPlan(root), requireFinal = true, target = "worktree") {
+// 既往步骤需要当时的有效快照，不要求当时的文件与后续步骤完成后的内容相同。
+function checkPriorSteps(plan, byId, step, gaps, snapshots) {
+  // 旧计划未声明阶段责任时，收尾仍按原有最终清单核对。
+  if (step === Infinity && plan.stepRequired === undefined) return;
+  const until = step === Infinity ? plan.steps : step;
+  if (!Number.isSafeInteger(until) || until <= 1) return;
+  const current = planSnapshot(plan);
+  const scope = { ...plan, outside: plan.outside ?? [], dependencies: plan.dependencies ?? {} };
+  // 每步至少有一份运行记录，遇到首个整步缺失立即结束，避免按异常步数空转。
+  const presentSteps = new Set([...snapshots.keys()].map(runStep));
+  for (let n = 1; n < until; n++) {
+    if (!presentSteps.has(n)) {
+      gaps.push("第 " + n + " 步未存档");
+      return;
+    }
+    for (const id of plan.stepRequired?.[n] ?? plan.required) {
+      const last = byId.get(id).findLast(row => runStep(row.file) === n);
+      const snapshot = snapshots.get(last?.file);
+      if (last?.status !== "passed" || !last.verified || !snapshotFiles(snapshot, scope).files
+          || !recordedPlan(snapshot.plan, last.file) || planImpact(snapshot.plan, current, [id]).length) {
+        gaps.push("第 " + n + " 步缺少有效验证 " + id);
+      }
+    }
+  }
+}
+
+// 即使只拟本步，也不能隐去已发生的失败。其他步骤的成功不参与本步统计。
+function stageEvidence(plan, byId, step, gaps) {
+  if (step === Infinity) return byId;
+  const selected = new Map((plan.stepRequired?.[step] ?? plan.required).map(id => [id, []]));
+  for (const [id, rows] of byId) {
+    for (const row of rows) {
+      if (runStep(row.file) === step && selected.has(id)) selected.get(id).push(row);
+      else if (!row.verified || row.status === "failed") gaps.push(row.file + " " + id + " 失败或缺证");
+    }
+  }
+  return selected;
+}
+
+function evidence(head, root, plan = loadPlan(root), step = Infinity, target = "worktree") {
+  const requireFinal = step === Infinity;
   const stats = statistics(head, plan.base, [plan.scope], []);
   const gaps = [];
   if (stats.base !== plan.base) throw new Error("起点必须是提交对象全号");
   const snapshots = new Map();
   const byId = new Map(plan.required.map(id => [id, []]));
   for (const entry of plan.runs) {
-    for (const row of loadRun(root, plan, entry, gaps, requireFinal, snapshots)) {
+    for (const row of loadRun(root, plan, entry, gaps, step, snapshots)) {
       if (byId.has(row.id)) byId.get(row.id).push(row);
       else gaps.push(row.file + " 计划外标识 " + row.id);
     }
@@ -380,20 +448,23 @@ function evidence(head, root, plan = loadPlan(root), requireFinal = true, target
 
   // 缺证影响计数可信度。已证实的失败仍是一次执行，单独影响结论。
   const incomplete = gaps.length > 0;
-  const finalIds = new Set(plan.finalRequired);
+  checkPriorSteps(plan, byId, step, gaps, snapshots);
+  const selected = stageEvidence(plan, byId, step, gaps);
+  const finalIds = new Set(requireFinal ? plan.finalRequired : []);
   const items = [];
-  for (const [id, sources] of byId) {
+  for (const [id, sources] of selected) {
     const actual = sources.filter(row => row.status !== "not_run");
-    const covered = requireFinal ? actual.length > 0 : actual.some(row => !row.file.startsWith("final/"));
+    const covered = actual.length > 0;
+    if (!requireFinal && sources.at(-1)?.status === "not_run") gaps.push(id + " 本步最后一次未执行");
     if (!covered) gaps.push(id + " 未执行或未存档");
     const missing = sources.filter(row => !row.verified);
     for (const row of missing) gaps.push(row.file + " " + id + " 依据未存档");
-    const states = new Set(actual.map(row => row.status));
+    const states = new Set(byId.get(id).map(row => row.status).filter(status => status !== "not_run"));
     const status = finalStatus(sources, finalIds.has(id));
     items.push({ id, sources, covered, executions: actual.length, conflict: states.size > 1,
       verified: !missing.length && covered,
       finalStatus: status,
-      passed: covered && !incomplete && states.size === 1 && states.has("passed") && !missing.length
+      passed: covered && (requireFinal || sources.at(-1)?.status === "passed") && !incomplete && states.size === 1 && states.has("passed") && !missing.length
         && (!requireFinal || status === "exempt" || status === "passed") });
   }
   const counts = Object.fromEntries(groups.map(group => [group, summarizeRuns(group, items, incomplete)]));
@@ -402,6 +473,10 @@ function evidence(head, root, plan = loadPlan(root), requireFinal = true, target
     else if (item.sources.some(row => row.status === "failed")) gaps.push(item.id + " 失败");
   }
   const acceptance = summarizeAcceptance(items, requireFinal, gaps, incomplete);
+  if (!requireFinal) {
+    acceptance.step = step;
+    if (!incomplete) acceptance.historicalFailures = [...byId.values()].flat().filter(row => row.status === "failed").length;
+  }
   const binding = bindingReport(plan, items, snapshots, requireFinal, target);
   return { complete: !gaps.length, gaps, counts, items, stats, acceptance, binding };
 }
@@ -444,13 +519,15 @@ function digest(value) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
-function planDigest({ version, steps, required, finalRequired, runs }) {
-  return digest([version, steps, required, finalRequired, runs]);
+function planDigest({ version, steps, required, finalRequired, runs, stepRequired }) {
+  const fields = [version, steps, required, finalRequired, runs];
+  if (stepRequired !== undefined) fields.push(stepRequired);
+  return digest(fields);
 }
 
 function planSnapshot(plan) {
   const record = {
-    version: 1, steps: plan.steps ?? null,
+    version: 1, steps: plan.steps ?? null, stepRequired: plan.stepRequired,
     required: [...plan.required].sort(), finalRequired: [...plan.finalRequired].sort(),
     runs: plan.runs.map(({ file, command }) => [file, digest(command)]),
   };
@@ -459,11 +536,17 @@ function planSnapshot(plan) {
 
 // 原计划已有的每次运行都要保持位置和命令，只有尾部追加不使旧证据失效。
 function planImpact(previous, current, ids) {
-  if (previous.steps !== current.steps || JSON.stringify(previous.required) !== JSON.stringify(current.required)
+  if (JSON.stringify(previous.stepRequired) !== JSON.stringify(current.stepRequired)
+      || previous.steps !== current.steps || JSON.stringify(previous.required) !== JSON.stringify(current.required)
       || !previous.runs.every((row, i) => JSON.stringify(row) === JSON.stringify(current.runs[i]))) {
     return ids;
   }
   return ids.filter(id => previous.finalRequired.includes(id) !== current.finalRequired.includes(id));
+}
+
+function recordedPlan(old, file) {
+  return old?.version === 1 && Array.isArray(old.runs) && Array.isArray(old.finalRequired)
+    && old.digest === planDigest(old) && old.runs.some(row => row?.[0] === file);
 }
 
 function comparePlans(plan, snapshots, current, gaps) {
@@ -482,8 +565,7 @@ function comparePlans(plan, snapshots, current, gaps) {
   }
   for (const [file, snapshot] of snapshots) {
     const old = snapshot?.plan;
-    if (old?.version !== 1 || !Array.isArray(old.runs) || !Array.isArray(old.finalRequired)
-        || old.digest !== planDigest(old) || !old.runs.some(row => row?.[0] === file)) {
+    if (!recordedPlan(old, file)) {
       impacts.set(file, plan.required);
       continue;
     }
@@ -546,8 +628,7 @@ function collectSnapshot(plan) {
   return { snapshot, worktree, indexDiff: [...differences].sort() };
 }
 
-function compareBinding(previous, current) {
-  const { snapshot, worktree } = current;
+function snapshotFiles(previous, snapshot) {
   if (!previous || previous.schema !== 1 || previous.base !== snapshot.base
       || previous.scope !== snapshot.scope || !Array.isArray(previous.files)
       || JSON.stringify(previous.outside) !== JSON.stringify(snapshot.outside)
@@ -562,6 +643,13 @@ function compareBinding(previous, current) {
     }
     files.set(entry.path, entry);
   }
+  return { files };
+}
+
+function compareBinding(previous, current) {
+  const { snapshot, worktree } = current;
+  const { files, reason } = snapshotFiles(previous, snapshot);
+  if (reason) return { reason };
   const changed = changedPaths(files, worktree);
   const structural = changed.some(path => !files.has(path) || !worktree.has(path));
   return { changed, structural };
@@ -584,7 +672,7 @@ function bindingReport(plan, items, snapshots, final, target) {
     // 同一最终记录集中的部分复跑只更新该次实际验证的标识。
     const row = item.sources.findLast(source => {
       const isFinal = source.file.startsWith("final/");
-      if (!final) return !isFinal && source.status !== "not_run";
+      if (!final) return true;
       return item.finalStatus === "exempt" ? source.status !== "not_run" : isFinal;
     });
     const file = row?.file;
@@ -740,7 +828,7 @@ function draft(head, scope, root, flags) {
   const plan = loadPlan(root);
   const request = readEvidence(root, "final/draft.json");
   const target = flags.includes("--index") ? "index" : "worktree";
-  const report = evidence(head, root, plan, request.step === plan.steps, target);
+  const report = evidence(head, root, plan, request.step === plan.steps ? Infinity : request.step, target);
   const { binding } = report;
   const gaps = [...report.gaps];
   const width = plan.width ?? 100;
@@ -777,13 +865,13 @@ function queueOptions(args) {
     after: list, low: list, tests: list, production: list, "include-tests": flag, frontend: flag,
   } });
   const paths = [...positionals, ...values.after, ...values.low, ...values.tests, ...values.production];
-  if (!paths.every(path => cleanLine(path) && (path === "." || valid(path)) && !path.includes("\\"))) {
+  if (!paths.every(path => path === "." || validModule(path))) {
     throw new Error("队列需要仓库相对路径");
   }
   if (positionals.some((dir, i) => positionals.some((other, j) => i !== j && covers(dir, other)))) {
     throw new Error("队列模块不能重叠");
   }
-  return { ...values, modules: positionals.sort() };
+  return { ...values, modules: positionals[0] === "." ? [] : positionals.sort() };
 }
 
 function testFile(file, options) {
@@ -793,7 +881,25 @@ function testFile(file, options) {
     || /(^|\/)(test_[^/]*|conftest|[^/]+_test)\.pyi?$|\.(?:test|spec)\.[cm]?[jt]sx?$/iu.test(file);
 }
 
+function queueModule(file, coverage) {
+  const item = coverage.find(entry => covers(entry.path, file));
+  item.scanned++;
+  if ([".rulemason", ".agents/skills/rulemason", ".claude/skills/rulemason"].some(dir => covers(dir, file))) {
+    item.copies++;
+    return null;
+  }
+  if (!/\.(?:pyi?|[cm]?[jt]s|[jt]sx|html|vue|svelte)$/iu.test(file)) {
+    item.unsupported++;
+    return null;
+  }
+  item.supported++;
+  const name = item.path === "." ? file.split("/")[0] : item.path;
+  if (!validModule(file) || !validModule(name)) throw new Error("队列路径无效");
+  return name;
+}
+
 function queueCandidates(records, options) {
+  const coverage = records.scope.map(path => ({ path, scanned: 0, copies: 0, unsupported: 0, supported: 0 }));
   const modules = new Map();
   const tests = [];
   const completed = [];
@@ -802,9 +908,8 @@ function queueCandidates(records, options) {
   const uncertain = [];
   for (const row of records.paths) {
     const file = row.path;
-    if (!/\.(?:pyi?|[cm]?[jt]s|[jt]sx|html|vue|svelte)$/iu.test(file)) continue;
-    if ([".rulemason", ".agents/skills/rulemason", ".claude/skills/rulemason"].some(dir => covers(dir, file))) continue;
-    if (!valid(file) || !cleanLine(file) || file.includes("\\")) throw new Error("队列路径无效");
+    const name = queueModule(file, coverage);
+    if (!name) continue;
     const testOnly = !options["include-tests"] && testFile(file, options);
     const finished = options.after.some(dir => covers(dir, file));
     if (testOnly) tests.push(file);
@@ -818,13 +923,12 @@ function queueCandidates(records, options) {
       deferred.push({ path: file, reasons, records: row.records });
       continue;
     }
-    if (row.status !== "未完成") uncertain.push(row);
+    if (row.status !== "未完成") uncertain.push({ ...row, module: name, candidate: !testOnly && !finished });
     if (testOnly || finished) continue;
-    const name = options.modules.find(dir => covers(dir, file)) ?? file.split("/")[0];
     if (!modules.has(name)) modules.set(name, []);
     modules.get(name).push(file);
   }
-  return { modules, tests, completed, deferred, excluded, uncertain };
+  return { modules, coverage, tests, completed, deferred, excluded, uncertain };
 }
 
 async function queueRow(path, files, dirty, measure) {
@@ -860,10 +964,20 @@ function rankQueue(rows) {
     || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
-function nextModule(first) {
+function nextModule(first, { coverage, uncertain }) {
+  // 排除明细仍可查。范围或证据存疑时，不能用空队列表示已完成。
+  for (const { path, scanned, supported, unsupported } of coverage) {
+    if (!scanned) return { code: "review", path, reason: "范围无候选，请核对路径" };
+    if (unsupported && (!supported || !first)) {
+      return { code: "review", path, reason: "有未支持的文件，请核对生产范围" };
+    }
+  }
+  const issue = uncertain.find(row => row.candidate);
+  if (issue) return { code: "review", path: issue.module, reason: issue.path + " " + issue.status };
   if (!first) return { code: "none" };
-  const { path, pending } = first;
+  const { path, pending, gaps } = first;
   if (pending.length) return { code: "commit", path, paths: pending };
+  if (gaps.length) return { code: "review", path, reason: gaps[0].reason };
   return { code: "cleanup", path, command: "/rulemason cleanup " + path };
 }
 
@@ -890,7 +1004,7 @@ async function queue(head, args) {
     else clean.push(row);
   }
   const ranked = [...rankQueue(clean), ...rankQueue(pending)];
-  return { head, scope, queue: ranked, ...excluded, skipped, gaps: records.gaps, next: nextModule(ranked[0]) };
+  return { head, scope, queue: ranked, ...excluded, skipped, gaps: records.gaps, next: nextModule(ranked[0], excluded) };
 }
 
 async function main([mode, ...args]) {

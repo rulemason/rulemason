@@ -1,5 +1,5 @@
 // 从两侧完整的 Ruff 或 ESLint 输出生成可复算的逐函数复杂度报告。
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
@@ -154,21 +154,38 @@ function report(args) {
 }
 
 // 增量审查只读基线对象和工作区文件。参数直接传给工具，不交给 shell。
-function command(program, args, input, strict = false) {
-  const result = spawnSync(program, args, {
-    input, encoding: "utf8", maxBuffer: 32 * 1024 * 1024,
-  });
+const maxBuffer = 32 * 1024 * 1024;
+
+function gitOutput(...args) {
+  const result = spawnSync("git", args, { encoding: "utf8", maxBuffer });
   if (result.error) throw result.error;
-  // Ruff 发现诊断时返回 1，仍需解析实际内容。
-  if (result.status !== 0 && !(program === "ruff" && input !== undefined && result.status === 1)) {
-    throw new Error(program + "：" + (result.stderr.trim() || "未正常结束"));
-  }
-  if (strict && result.stderr.trim()) throw new Error(result.stderr.trim());
+  if (result.status !== 0) throw new Error("git：" + (result.stderr.trim() || "未正常结束"));
   return result.stdout;
 }
 
+// 并行读写管道，避免大文件输入与诊断输出互相等待。每次只运行一个探针。
+function runRuff(args, source, strict = false) {
+  const options = { encoding: "utf8", maxBuffer, timeout: 10_000, killSignal: "SIGKILL" };
+  return new Promise((resolve, reject) => {
+    let sent = source === undefined;
+    const child = execFile("ruff", args, options, (error, stdout, stderr) => {
+      if (error?.killed) return reject(new Error("Ruff 超时（10 秒）", { cause: error }));
+      // 仅检查模式允许退出码 1，诊断内容交给调用方核对。
+      if (error?.code === "ENOENT") return reject(error);
+      if (error && (source === undefined || error.code !== 1)) {
+        return reject(new Error("ruff：" + (stderr.trim() || "未正常结束")));
+      }
+      if (!sent) return reject(new Error("Ruff 输入不完整"));
+      if (strict && stderr.trim()) return reject(new Error(stderr.trim()));
+      resolve(stdout);
+    });
+    child.stdin.on("error", () => { sent = false; });
+    child.stdin.end(source, error => { sent = !error; });
+  });
+}
+
 function scope(ref, tool) {
-  const git = (...args) => command("git", ["--no-optional-locks", ...args]);
+  const git = (...args) => gitOutput("--no-optional-locks", ...args);
   if (git("rev-parse", "--show-prefix").trim()) throw new Error("请在 Git 根目录运行");
   const base = git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}").trim();
   const tracked = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", base, "--");
@@ -189,7 +206,7 @@ function baselineSource(entry) {
   if (!entry) return null;
   const [mode, type, oid] = entry.split(" ");
   if (type !== "blob" || !mode.startsWith("100")) throw new Error("基线为链接或非常规文件");
-  return command("git", ["cat-file", "blob", oid]);
+  return gitOutput("cat-file", "blob", oid);
 }
 
 function workingSource(file) {
@@ -213,8 +230,8 @@ function parameterRole(code, owner, line, column) {
   return "普通函数，核对调用方";
 }
 
-function ruffDiagnostics(file, source, options, strict = true) {
-  const rows = JSON.parse(command("ruff", ["check", "--no-cache", ...options, "--output-format", "json",
+async function ruffDiagnostics(file, source, options, strict = true) {
+  const rows = JSON.parse(await runRuff(["check", "--no-cache", ...options, "--output-format", "json",
     "--stdin-filename", path.resolve(file), "-"], source, strict));
   if (!Array.isArray(rows) || (strict && rows.some(row => relativeFile(process.cwd(), row.filename) !== file))) {
     throw new Error("Ruff 文件不匹配");
@@ -227,8 +244,8 @@ function complexityDiagnostics(file, source, select, strict = true) {
     "--config", "lint.mccabe.max-complexity=0"], strict);
 }
 
-function pythonMetrics(file, source) {
-  const rows = complexityDiagnostics(file, source, "C901,ARG", false);
+async function pythonMetrics(file, source) {
+  const rows = await complexityDiagnostics(file, source, "C901,ARG", false);
   const functions = ruffRecords(process.cwd(), rows.filter(row => !row.code?.startsWith("ARG")));
   const hints = [];
   const lines = source.split("\n");
@@ -366,21 +383,23 @@ function deltaRows(group, limit, suspect) {
   return [row(old.score > limit ? "继续恶化" : "新超标", old, now)];
 }
 
-function measurePython(file, source) {
+async function measurePython(file, source) {
   let over;
   try {
-    const rows = complexityDiagnostics(file, source, "C901");
+    const rows = await complexityDiagnostics(file, source, "C901");
     over = ruffRecords(process.cwd(), rows).filter(fn => fn.score > 10).length;
   } catch (error) {
+    if (error.cause?.killed) return { reason: error.message };
     return { reason: error.code === "ENOENT" ? "缺少 Ruff" : "Ruff 失败或无法解析" };
   }
   // 软指标保留项目豁免。即使项目配置无效，也保留已核实的硬指标。
   try {
-    const rows = ruffDiagnostics(file, source, ["--no-fix", "--no-fix-only", "--select", "ARG,ERA,BLE,S110,T201"]);
+    const rows = await ruffDiagnostics(file, source, ["--no-fix", "--no-fix-only", "--select", "ARG,ERA,BLE,S110,T201"]);
     const valid = rows.every(row => /^(ARG\d+|ERA\d+|BLE\d+|S110|T201)$/u.test(row.code));
     if (!valid) return { over, softReason: "Ruff 软指标输出无法解析" };
     return { over, soft: rows.length };
-  } catch {
+  } catch (error) {
+    if (error.cause?.killed) return { over, softReason: error.message };
     return { over, softReason: "Ruff 软指标检查失败，请核对项目配置" };
   }
 }
@@ -393,7 +412,7 @@ export function queueMeter(frontend) {
     if (source === null) return { lines: null, reason: "工作区已删除" };
     const lines = source ? source.split(/\r\n?|\n/u).length - Number(/[\r\n]$/u.test(source)) : 0;
     if (source.includes("\u0000") || source.includes("\ufffd")) return { lines, reason: "无法确认文本编码" };
-    if (/\.pyi?$/iu.test(file)) return { lines, ...measurePython(file, source) };
+    if (/\.pyi?$/iu.test(file)) return { lines, ...await measurePython(file, source) };
     if (!frontend) return { lines, reason: "未启用可信前端探针" };
     if (!/\.(?:[cm]?[jt]s|[jt]sx)$/u.test(file)) return { lines, reason: "前端文件需单独核对" };
     try {
@@ -418,17 +437,17 @@ async function changes([tool, value, ref, ...exempt]) {
     const title = "## " + tool + " 增量审查（" + base + " → 工作区，上限 " + limit + "）\n";
     if (!files.length) return title + "无检查对象\n";
     const { version, measure } = tool === "ruff"
-      ? { version: command("ruff", ["--version"]).trim(), measure: pythonMetrics }
+      ? { version: (await runRuff(["--version"])).trim(), measure: pythonMetrics }
       : await frontendMetrics();
     const before = [], after = [], notes = [], gaps = [];
     const incomplete = [];
-    const read = (file, text) => text === null ? { functions: [], hints: [] }
-      : sampleFunctions(measure(file, text), text);
+    const read = async (file, text) => text === null ? { functions: [], hints: [] }
+      : sampleFunctions(await measure(file, text), text);
     for (const file of files) {
       let a;
       try {
-        a = read(file, baselineSource(entries.get(file)));
-        const b = read(file, workingSource(file));
+        a = await read(file, baselineSource(entries.get(file)));
+        const b = await read(file, workingSource(file));
         before.push(...a.functions);
         after.push(...b.functions);
         notes.push(...addedHints(file, a.hints, b.hints));
