@@ -1,32 +1,10 @@
-<p align="center">
-<img alt="rulemason：AI 写代码，也讲章法" src="https://raw.githubusercontent.com/rulemason/rulemason/main/docs/assets/banner.gif" width="100%">
-</p>
+[![rulemason：让 AI 写的代码，读起来像人写的。](https://raw.githubusercontent.com/rulemason/rulemason/main/docs/assets/banner.gif)](https://rulemason.com/)
 
 # rulemason
 
 **让 AI 写的代码，读起来像人写的。**
 
-中文 · [English](https://github.com/rulemason/rulemason/blob/main/README.en.md)
-
-<!-- TODO R2: same-task before/after recording, plus measured counts (lines, duplicate blocks, dead code). Do not publish numbers until measured. -->
-
-用 AI 写代码很快，难的是几个月以后。功能一个个加上去，代码越堆越多，写法越来越绕：同一段逻辑复制了好几份，没人调用的函数和参数留在原处，为了“以后可能用到”套了一层又一层抽象。到最后，连工程师自己都很难看懂，读起来完全不像人写的代码。出了问题不好查，想整理成材料拿出去也拿不出手。
-
-**rulemason 是给 AI 编码工具定的一套规矩，外加每次改动都要过的关卡。** 支持 Claude Code、Cursor、Codex、OpenCode、Antigravity。规矩写在项目里，AI 写方案、写代码、写文档时照着做；写完文件会自动触发写后 Hook 快检（ruff、ESLint、中文排版、文案套话提示）；收尾关卡还会让 AI 先精简、请独立的审查者看一遍，再跑 lint 和测试，过了关才算完成。
-
-### 我为什么做这个
-
-我平时用 AI 写代码，也用它写 PRD、写方案、写文案。项目功能越加越多以后，代码越来越多，语法越来越复杂，连工程师都很难理解，完全不像人写的。冗余、重复、死代码也越来越多。
-
-所以我做了这套规则来约束 AI：让代码更精简，逻辑简单易懂，方便调试，后期申请软著、整理专利材料也更方便。
-
-### 接入后你会得到
-
-- **更少的代码**：每次写完，AI 先把这次改动里的重复、死代码、多余的抽象和绕弯的逻辑精简掉，需求和对外行为保持不变。
-- **看得懂的逻辑**：九条写法规矩，比如每个文件第一行写它是干什么的、主流程按步骤写注释、同一段逻辑出现第二次就抽成函数、不留没人调用的参数和函数。Python 由 ruff 自动检查，React 由 ESLint 自动检查。
-- **好调试**：错误不在内部被悄悄吞掉，只在最外层统一处理；修 bug 前先复现、找根因，说“修好了”之前必须在当次跑过验证命令。
-- **文档也受约束**：PRD、方案、规格有固定写法，比如必须写“这次不做什么”、每个决策要写被否决的备选方案、风险要写对策、上线要写回滚方式。文案卫生规矩提供 5 条写作原则与 3 组事实等价改法对照；中文排版和套话也可以用命令或写后 Hook 检查。
-- **代码拿得出手**：结构清楚、注释到位、每次改动都留有检查记录，申请软著、整理专利材料时更省事。rulemason 只管代码和文档质量，不保证任何申请能通过。
+[官网](https://rulemason.com/) · 中文 · [English](https://github.com/rulemason/rulemason/blob/main/README.en.md) · [版本记录](https://github.com/rulemason/rulemason/releases)
 
 [![PyPI](https://img.shields.io/pypi/v/rulemason)](https://pypi.org/project/rulemason/)
 [![CI](https://github.com/rulemason/rulemason/actions/workflows/ci.yml/badge.svg)](https://github.com/rulemason/rulemason/actions/workflows/ci.yml)
@@ -34,6 +12,27 @@
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/rulemason/rulemason/blob/main/LICENSE)
 
 [三步上手](#三步上手) · [用和不用的区别](#用和不用差在哪) · [怎么工作](#怎么工作) · [一次真实整理](#一次真实整理) · [常见问题](#常见问题)
+
+rulemason 把编码规则、写后检查和交付前的审查步骤放进项目。Claude Code、Cursor、Codex、OpenCode 和 Antigravity 可共用一份规则。项目的红线和测试命令由你确认。
+
+## 现在要做什么
+
+先在终端运行 `uv tool install rulemason`。已有安装可用 `uv tool upgrade rulemason` 升级。以下终端命令在项目根目录运行。
+
+| 任务 | 在哪里运行 | 下一步 |
+| --- | --- | --- |
+| 首次接入 | 终端 · `rulemason init --plan` | 预览后运行 `rulemason init`，选工具、确认写入，再在 AI 工具中运行 `/rulemason` |
+| 检查接入状态（只读） | 终端 · `rulemason check` | 按提示核对规则和工具入口。CI 用 `rulemason check --json` 读取 `next.code` |
+| 更新项目副本 | 终端 · `rulemason update --dry-run` | 看清计划后运行 `rulemason update`，再巡检 |
+| 整理已有代码 | AI 工具 · `/rulemason cleanup` | 省略模块名只诊断。选定模块后先看计划，确认范围再改，最后由你提交 |
+
+### 怎么看清理结果
+
+只简化了测试函数，生产代码的超限数就不该下降。用 [0.8.69 的对照示例](https://rulemason.com/#cleanup) 看三种容易误判的变化。生产清理先看 `productionUsable`。包含测试时分组看，文件有增删时只比较配对文件。提交变化后，只有按固定参数核验过的隔离 Ruff 记录才可能复用。取证步骤见[进阶](#进阶)。
+
+### 接入后你会得到
+
+写完文件后，已配置的 Hook 会按文件类型做快速检查。收尾时，AI 按检查点精简改动、安排独立审查，并运行项目自己的 lint 和测试。接入不会代你提交或推送。
 
 ## 三步上手
 
@@ -65,6 +64,10 @@ rulemason init               # 2. 在项目根目录运行：勾选你用的 AI 
 `init` 只写计划里列出的文件，不提交、不推送。结尾会给出 `check` 的结论、这次改了哪些文件、还要你处理的事，以及下一步。
 
 <!-- TODO: measure the time from install to the first apply. Do not publish a duration until measured. -->
+
+### 我为什么做这个
+
+我用 AI 写代码，也用它写 PRD、方案和文案。项目功能越多，重复逻辑和死代码也越多，连工程师都很难看懂。我做这套规则，是想让 AI 写的代码更精简，逻辑更容易理解，也方便调试。
 
 ## 用和不用，差在哪
 
@@ -196,11 +199,11 @@ OpenSpec 的命令由 `openspec init` 生成，不同版本的文件名以它写
 
 下面的动图是 82 秒对照演示，不是屏幕操作实录。点开是仓库里的完整 MP4。
 
-![整理前同一条判定写了两遍，整理后抽成一处](docs/assets/case-access-before-after.png)
+![整理前同一条判定写了两遍，整理后抽成一处](https://raw.githubusercontent.com/rulemason/rulemason/main/docs/assets/case-access-before-after.png)
 
-[![82 秒对照演示，不是屏幕操作实录](docs/assets/case-access-contrast.gif)](docs/assets/case-access-contrast.mp4)
+[![82 秒对照演示，不是屏幕操作实录](https://raw.githubusercontent.com/rulemason/rulemason/main/docs/assets/case-access-contrast.gif)](https://raw.githubusercontent.com/rulemason/rulemason/main/docs/assets/case-access-contrast.mp4)
 
-![核验记录：行为测试 16 到 16，不连库 101 通过，全量 101 通过、145 跳过，ruff 为 0，行数 120 到 130](docs/assets/case-access-verification.png)
+![核验记录：行为测试 16 到 16，不连库 101 通过，全量 101 通过、145 跳过，ruff 为 0，行数 120 到 130](https://raw.githubusercontent.com/rulemason/rulemason/main/docs/assets/case-access-verification.png)
 
 ## 可选：用 Jev 判断方案和文案
 
@@ -271,6 +274,9 @@ OpenSpec 管“方案怎么写、怎么一步步落地”，rulemason 管“写�
 
 | 什么时候 | 命令 |
 |---|---|
+| 接入前只看计划 | `rulemason init --plan` |
+| 更新前只看计划 | `rulemason update --dry-run` |
+| 在 CI 读取巡检结果 | `rulemason check --json` |
 | 第一次接入，或增减 AI 工具 | `rulemason init` |
 | 升级之后、补齐缺的配置、恢复被改的副本 | `rulemason update` |
 | 看现状和下一步，也给 CI 用 | `rulemason check` |

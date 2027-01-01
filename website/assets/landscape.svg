@@ -1,0 +1,100 @@
+<!-- 首屏的像素天空、云海、山脊与浮岛。前景飞马独立控制。 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 216" preserveAspectRatio="none" shape-rendering="crispEdges">
+  <defs>
+    <linearGradient id="mist" x2="0" y2="1">
+      <stop stop-color="#95bef4"/>
+      <stop offset="1" stop-color="#ecf6ff"/>
+    </linearGradient>
+    <g id="cloud">
+      <path fill="#d5eaff" d="M0 22h5v-3h7v-4h6V9h5V5h7V2h14v3h5v3h4v5h7v-2h8v3h4v5h7v2h6v3h-7v2H9v-2H0z"/>
+      <path fill="#fff" d="M0 21h4v-3h7v-4h6V8h5V4h7V1h14v3h5v3h4v6h6v-3h9v3h4v5h7v2h6v2H66v-3h-6v-2h-6v4H40v-2h-8v-3h-5v2h-5v3H0z"/>
+      <path fill="#edf8ff" d="M13 23h9v-2h5v-3h5v3h7v2h15v-2h4v3H13zM36 4h6v2h4v4h-3V8h-3V6h-4z"/>
+      <path fill="#fff" d="M86 24h7v1h-7zM-8 26h10v1H-8z"/>
+    </g>
+    <g id="ridge">
+      <path fill="url(#mist)" d="M0 77V58h6v-4h7v-5h6v-6h5v-6h4v-6h5v-5h5v-6h5v-4h5v-6h4V5h4V1h6v5h4v6h4v4h5v7h4v5h4v6h4v6h5v6h5v4h4v4h6v5h7v4h7v4h8v10Z"/>
+      <path fill="#d5ebff" d="M0 60h6v-5h6v-6h7v-6h5v-6h4v-6h5v-5h5v-6h5v-4h5v-6h4V5h4V1h5v8h-4v8h-5v7h-3v8h-5v7h-4v6h-7v6h-7v5H13v4z"/>
+      <path fill="#f7feff" d="M36 29h2v-9h5v-4h5v-6h4V5h4V1h6v5h4v6h4v4h5v7h3v4h-6v-5h-5v-4h-5v5h-3v-6h-3v-6h-3v6h-4v5h-4v4h-5v3z"/>
+      <path fill="#b5d6ff" d="M68 26h3v6h4v5h3v7h-4v-5h-3v-6h-3zM58 30h3v8h-3zM53 38h3v4h-3z"/>
+    </g>
+    <g id="pine">
+      <path fill="#635284" d="M-1-7h2v8h-2z"/>
+      <path fill="#18587a" d="M-6-3v-2h2v-3h-1v-2h2v-3h-1v-2h2v-3h1v-3h2v3h1v3h2v2H3v3h2v2H4v3h2v2z"/>
+      <path fill="#259894" d="M-6-4v-1h2v-3h-1v-2h2v-3h-1v-2h2v-3h1v-3h2v5h1v2H0v4h2v2h-3v3h2v1z"/>
+      <path fill="#61d4ae" d="M-4-14v-1h2v-3h1v-3h2v3H0v2h-1v2zM-5-9v-1h2v-2h2v2h-1v1zM-6-4h3v-2h-1v1h-2z"/>
+    </g>
+    <g id="rock">
+      <path fill="#485992" d="M-36 0h72v6h-3v5h-3v4h-4v6h-3v3h-5v-4h-3v7h-4v6H7v5H0v-3h-3v-6h-4v-6h-3v4h-5v-6h-5v-4h-4v-4h-6V9h-4V5h-2z"/>
+      <path fill="#737abe" d="M-34 2h66v6H22v10h-3V9h-6v11H9v8H5v6H0v-7h-3v-9h-4v-5h-4v9h-4v-5h-4v-4h-7V8h-6z"/>
+      <path fill="#9f9bd7" d="M-33 4h28v3h-7v4h-3v5h-3v-5h-6V8h-7zM-2 8h7v8H2v7h-3v-9h-2zm12 1h4v5h-4zM-13 21h2v3h-2z"/>
+      <path fill="#355777" d="M-36 1h72v4h-5v3h-6v-2h-3v7h-3V7h-3V6h-6v4H6V8H2v4h-4V7h-8v2h-6V7h-5v1h-8V5h-7z"/>
+      <path fill="#219386" d="M-37-1h74v5h-4v2h-6V4h-7v4h-3V5h-6v2H4V5h-8v4h-4V5h-9v1h-5V4h-6v2h-5V4h-4z"/>
+      <path fill="#55c883" d="M-37-2h3v-2h13v-2h9v2h18v-2h11v2h15v2h5v4H23V0h-5v3H9V2H-2V1h-7v2h-11V1h-8v2h-9z"/>
+      <path fill="#a1e374" d="M-37-2h3v-2h13v-2h9v2h18v-2h11v2h15v2h5v2H19v-2H8V0h-27v-2h-9v2h-9z"/>
+      <path fill="#fff295" d="M-26-5h2v2h-2zM-20-7h2v2h-2zM5-5h2v2H5zM24-6h2v2h-2z"/>
+      <path fill="#ff8caa" d="M-30-6h2v2h-2zM-8-5h2v2h-2zM22-7h2v2h-2zM28-5h2v2h-2z"/>
+      <path fill="#266c80" d="M-29 5h2v6h-2zm17-1h2v9h-2zm36-2h2v12h-2zM-1 7h2v10h-2z"/>
+      <path fill="#48c397" d="M-30 3h2v6h-2zM-12 4h1v7h-1zM23 3h2v7h-2zM-1 7h1v8h-1z"/>
+    </g>
+    <g id="island">
+      <use href="#rock"/>
+      <use href="#pine" transform="translate(12 -5) scale(1.3)"/>
+      <use href="#pine" transform="translate(21 -3) scale(.8)"/>
+      <use href="#pine" transform="translate(5 -3) scale(.65)"/>
+      <path fill="#635284" d="M-15-25h1v21h-1z"/>
+      <path fill="#eb5282" d="M-14-24h7v2h7v3h-4v3h-6v-2h-4z"/>
+      <path fill="#ff95ae" d="M-14-24h7v2h7v1h-9v-1h-5z"/>
+      <path fill="#838fd2" d="M-29 18h3v3h-3zm47 11h4v4h-4zM-8 38h2v2h-2z"/>
+    </g>
+    <g id="spark">
+      <path fill="currentColor" d="M-1-5H1V-2H2V-1H5V1H2V2H1V5H-1V2H-2V1H-5V-1H-2V-2H-1z"/>
+    </g>
+  </defs>
+  <g opacity=".85">
+    <use href="#cloud" transform="translate(237 30) scale(.72)"/>
+    <use href="#cloud" transform="translate(432 12) scale(1.2)"/>
+    <use href="#cloud" transform="translate(374 77) scale(1.4)"/>
+    <use href="#cloud" transform="translate(206 108) scale(1.23)"/>
+    <use href="#cloud" transform="translate(-38 137) scale(1.5)"/>
+  </g>
+  <use href="#ridge" transform="translate(129 164) scale(.8)"/>
+  <use href="#ridge" transform="translate(259 145) scale(1.15)"/>
+  <use href="#ridge" transform="translate(350 156) scale(.93)"/>
+  <use href="#ridge" transform="translate(393 119) scale(1.45)"/>
+  <use href="#ridge" transform="translate(-59 144) scale(1.35)"/>
+  <use href="#cloud" transform="translate(123 155) scale(1.58)"/>
+  <use href="#cloud" transform="translate(310 154) scale(1.63)"/>
+  <use href="#cloud" transform="translate(-50 160) scale(1.8)"/>
+  <path fill="#a0c6f2" d="M0 173h12v4h9v2h8v5h12v3h6v3h16v4h28v4h14v3h48v3h37v-3h16v-4h24v-4h23v-5h23v-4h11v-3h12v4h18v5h26v3h33v-6h18v-3h15v-6h15v-5h18v-4h15v-6h11v-5h12v58H0z"/>
+  <path fill="#7baaea" d="M0 182h11v3h15v5h12v3h8v3h24v4h17v3h18v4h58v4h25v-3h31v-2h12v-4h27v-4h25v-2h25v-3h28v4h19v3h16v-2h17v-6h16v-3h20v-6h11v-3h13v-4h11v-4h21v44H0z"/>
+  <use href="#cloud" transform="translate(35 173) scale(1.9)"/>
+  <use href="#cloud" transform="translate(145 173) scale(1.9)"/>
+  <use href="#cloud" transform="translate(253 186) scale(1.4)"/>
+  <use href="#cloud" transform="translate(315 167) scale(2.1)"/>
+  <use href="#island" transform="translate(267 122) scale(.48)"/>
+  <use href="#island" transform="translate(450 61) scale(.47)"/>
+  <use href="#island" transform="translate(381 153) scale(1.03)"/>
+  <g color="#fff">
+    <use href="#spark" x="305" y="29"/>
+    <use href="#spark" x="278" y="68"/>
+    <use href="#spark" x="411" y="61"/>
+    <use href="#spark" transform="translate(365 32) scale(.53)"/>
+    <use href="#spark" transform="translate(240 83) scale(.56)"/>
+    <use href="#spark" transform="translate(301 131) scale(.6)"/>
+    <use href="#spark" transform="translate(410 120) scale(.6)"/>
+  </g>
+  <g color="#ffb541">
+    <use href="#spark" transform="translate(388 48) scale(.69)"/>
+    <use href="#spark" transform="translate(297 94) scale(.84)"/>
+    <use href="#spark" transform="translate(399 109) scale(.9)"/>
+  </g>
+  <path fill="#487bc6" d="M0 186h12v4h6v3h9v5h8v5h19v3h9v4h14v3h24v3H0zM388 216v-3h17v-5h10v-3h11v-6h10v-4h13v-5h10v-5h7v-5h14v36z"/>
+  <use href="#pine" transform="translate(5 207) scale(1.7)"/>
+  <use href="#pine" transform="translate(18 211) scale(1.23)"/>
+  <use href="#pine" transform="translate(28 211) scale(.84)"/>
+  <use href="#pine" transform="translate(453 210) scale(1.1)"/>
+  <use href="#pine" transform="translate(473 199) scale(1.9)"/>
+  <use href="#pine" transform="translate(462 208) scale(1.45)"/>
+  <use href="#rock" transform="translate(3 212) scale(1.4)"/>
+  <use href="#rock" transform="translate(474 210) scale(1.7)"/>
+</svg>

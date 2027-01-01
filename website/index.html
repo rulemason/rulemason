@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>rulemason：让 AI 写的代码，读起来像人写的</title>
-  <meta name="description" content="让 AI 写的代码，读起来像人写的。给 AI 编码工具的一套规矩，外加写后 Hook 快检与每次改动都要过的关卡。支持 Claude Code、Cursor、Codex、OpenCode、Antigravity。">
+  <meta name="description" content="给 AI 编码工具一套共用的项目规则。写完文件及时检查，交付前精简代码、独立审查、跑完测试。">
   <link rel="canonical" href="https://rulemason.com/">
   <link rel="alternate" hreflang="zh-CN" href="https://rulemason.com/">
   <link rel="alternate" hreflang="en" href="https://rulemason.com/en/">
@@ -14,7 +14,7 @@
   <meta property="og:locale:alternate" content="en_US">
   <meta property="og:site_name" content="rulemason">
   <meta property="og:title" content="rulemason：让 AI 写的代码，读起来像人写的">
-  <meta property="og:description" content="让 AI 写的代码，读起来像人写的。给 AI 编码工具的一套规矩，外加每次改动都要过的关卡。">
+  <meta property="og:description" content="给 AI 编码工具一套共用的项目规则。写完文件及时检查，交付前精简代码、独立审查、跑完测试。">
   <meta property="og:url" content="https://rulemason.com/">
   <meta property="og:image" content="https://rulemason.com/assets/banner.png">
   <meta property="og:image:width" content="1920">
@@ -22,9 +22,9 @@
   <meta property="og:image:alt" content="rulemason：让 AI 写的代码，读起来像人写的">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="rulemason：让 AI 写的代码，读起来像人写的">
-  <meta name="twitter:description" content="让 AI 写的代码，读起来像人写的。给 AI 编码工具的一套规矩，外加每次改动都要过的关卡。">
+  <meta name="twitter:description" content="给 AI 编码工具一套共用的项目规则。写完文件及时检查，交付前精简代码、独立审查、跑完测试。">
   <meta name="twitter:image" content="https://rulemason.com/assets/banner.png">
-  <meta name="theme-color" content="#f7f6f3">
+  <meta name="theme-color" content="#f7fcff">
   <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
   <link rel="icon" href="/favicon-32.png?v=2" type="image/png" sizes="32x32">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
@@ -33,225 +33,165 @@
 <body>
   <a class="skip" href="#content">跳到正文</a>
   <header class="site-header">
-    <div class="wrap">
-      <a class="brand" href="/">
-        <img src="/assets/logo.svg" alt="" width="57" height="62">
-        <span>
-          <span class="brand-name">rulemason</span>
-          <span class="brand-sub">RULES FOR AI CODING</span>
-        </span>
-      </a>
-      <nav class="nav-links" aria-label="页内">
-        <a href="#steps">三步</a>
-        <a href="#flow">怎么工作</a>
-        <a href="#compare">对比</a>
-        <a href="#case">案例</a>
-        <a href="#tools">工具</a>
-        <a href="#faq">问答</a>
+    <div class="wrap nav">
+      <a class="brand" href="/"><img src="/favicon.svg" alt="" width="42" height="32">rulemason</a>
+      <nav id="navigation" aria-label="主导航">
+        <a href="#steps">快速上手</a>
+        <a href="#flow">工作流程</a>
+        <a href="#cleanup">清理报告</a>
+        <a href="#case">真实案例</a>
+        <a href="#faq">常见问题</a>
       </nav>
-      <a class="nav-github" href="https://github.com/rulemason/rulemason" target="_blank" rel="noopener noreferrer" aria-label="GitHub">
-        <svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
-      </a>
-      <a class="lang" href="/en/" hreflang="en" lang="en">EN</a>
+      <div class="utilities">
+        <a class="lang" hreflang="en" lang="en" href="/en/"><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2c6 5 6 15 0 20-6-5-6-15 0-20"/></svg>EN</a>
+        <a class="github" aria-label="GitHub" href="https://github.com/rulemason/rulemason"><svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a>
+        <button type="button" class="menu" aria-controls="navigation" aria-expanded="false" aria-label="导航菜单" hidden><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+      </div>
     </div>
   </header>
-
   <main id="content">
-    <div class="wrap hero">
-      <div class="hero-copy">
-        <p class="eyebrow">rulemason · RULES FOR AI CODING</p>
-        <p class="tagline">AI CODING, WITH RULES</p>
-        <!-- 标题只写在这个 h1 -->
-        <h1 id="hero-title">让 AI 写的代码，读起来像人写的。</h1>
-        <p class="support">用 AI 写代码很快，难的是几个月以后。功能一个个加上去，代码越堆越多：同一段逻辑复制了好几份，没人调用的函数和参数留在原处，读起来完全不像人写的代码。</p>
-        <div class="actions">
-          <a class="btn btn-solid" href="https://github.com/rulemason/rulemason" target="_blank" rel="noopener noreferrer">GitHub</a>
-          <a class="btn btn-text" href="https://pypi.org/project/rulemason/" target="_blank" rel="noopener noreferrer">PyPI</a>
-        </div>
-        <ul class="chips">
-          <li><a href="#read"><b>读</b> 先读项目规则</a></li>
-          <li><a href="#keep"><b>守</b> 方案与代码守约定</a></li>
-          <li><a href="#check"><b>查</b> lint、测试、审查</a></li>
-        </ul>
+    <div class="hero">
+      <div class="scenery" aria-hidden="true">
+        <div class="rider"><img src="/favicon.svg" width="260" height="200" alt=""></div>
       </div>
-      <div class="hero-stage">
-        <div class="hero-logo">
-          <img src="/assets/logo.svg" width="416" height="448" alt="像素标志：粉色的小兔子骑着一匹浅蓝色的飞马">
-        </div>
-        <div class="term" data-term>
-          <div class="term-bar">
-            <span class="term-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-            <span class="term-name">terminal</span>
+      <div class="wrap">
+        <div class="intro">
+          <a class="release" href="https://github.com/rulemason/rulemason/releases/tag/v0.8.69"><b>v0.8.69</b>隔离 Ruff 支持跨提交复核<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+          <h1 id="hero-title">让 AI 写的代码，<br><em>读起来像人写的。</em></h1>
+          <p>给 AI 编码工具一套共用的项目规则。写完文件及时检查，交付前精简代码、独立审查、跑完测试。</p>
+          <div class="actions">
+            <a class="primary" href="#steps">开始使用 <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
+            <a class="secondary" href="https://github.com/rulemason/rulemason/blob/main/README.md">阅读文档 <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
           </div>
-          <div class="term-screen" role="log" aria-label="rulemason init --tools cursor --yes 的真实输出">
-            <p class="term-line term-cmd"><span class="tok-prompt">$</span> <span class="cmd-text">rulemason init --tools cursor --yes</span><span class="caret" aria-hidden="true"></span></p>
-            <p class="term-line tok-head">## 文件计划</p>
-            <p class="term-line">新增 18 个文件：规则副本 9、配置 3、skill 4、入口 2</p>
-            <p class="term-line">不会碰：其余 1 个未提交改动不变</p>
-            <p class="term-line tok-dim">已种入 result-check 预设（仅首次）：.rulemason/result-check/prose-hygiene.hint.json、.rulemason/result-check/prose-hygiene.strict.json、.rulemason/result-check/product-artifact.hint.json、.rulemason/result-check/product-artifact.strict.json、.rulemason/result-check/verification-walkthrough.hint.json、.rulemason/result-check/verification-walkthrough.strict.json</p>
-            <p class="term-line tok-key">补项目信息：在 AI 工具中运行 /rulemason</p>
-            <p class="term-line">本次改动的文件：.rulemason/rules/code-style.md、.rulemason/rules/python.md、.rulemason/rules/workflow-gates.md、.rulemason/rules/cjk-typography.md、.rulemason/rules/result-check-contracts.md、.rulemason/rules/prose-hygiene.md、.rulemason/rules/agent-coding-caution.md、.rulemason/rules/product-artifact-caution.md、.rulemason/lint/ruff-base.toml、.rulemason/README.md、.agents/skills/rulemason/SKILL.md、.agents/skills/rulemason/cleanup.md、.agents/skills/rulemason/complexity-probe.mjs、.agents/skills/rulemason/complexity-report.mjs、AGENTS.md、ruff.toml、.cursor/hooks.json、.rulemason.yaml</p>
-            <p class="term-line">检查点与方案写法需要 OpenSpec：安装后在项目根运行 openspec init，再运行 rulemason update 补齐</p>
-            <p class="term-line tok-key">下一步：在 AI 工具中运行 /rulemason，补项目简介、红线并确认命令表。</p>
+          <div class="command">
+            <code id="install-cmd">uv tool install rulemason</code>
+            <button class="copy" type="button" data-for="install-cmd" aria-label="复制命令 uv tool install rulemason" hidden><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9h11v12H9zM15 6V3H3v12h3"/></svg></button>
           </div>
-          <p class="term-note">一次真实运行（v0.8.54）：新仓库里只有 main.py，命令是 <code>rulemason init --tools cursor --yes</code>。</p>
         </div>
-        <div class="install">
-          <div class="install-bar">
-            <pre id="install-cmd"><code><span class="tok-cmd">uv</span> <span class="tok-fn">tool install</span> <span class="tok-str">rulemason</span>
-<span class="tok-cmd">rulemason</span> <span class="tok-fn">init</span></code></pre>
-            <button type="button" class="copy" hidden data-for="install-cmd" data-done="已复制" data-fail="没复制上，请选中上面的命令">复制</button>
-          </div>
-          <p id="copy-status" class="copy-status" role="status"></p>
-          <p class="fine">需要 <a href="https://docs.astral.sh/uv/">uv</a>，Python 3.11 或更高。在项目根目录运行 <code>rulemason init</code>：勾选你用的 AI 工具，看一眼计划，确认后写入。终端不能提问时：<code>rulemason init --tools claude,cursor --yes</code>。工具 id 是 <code>opencode</code>、<code>claude</code>、<code>cursor</code>、<code>codex</code>、<code>antigravity</code>。</p>
-        </div>
+        <button type="button" class="motion" aria-label="暂停动画" data-play="播放动画" hidden>
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M16 5v14"/></svg><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16l13-8z"/></svg>
+        </button>
       </div>
     </div>
-
-    <section id="pain" class="reveal">
-      <div class="wrap">
-        <p class="kicker">01</p>
-        <h2>项目一大，代码就难读</h2>
-        <p class="section-lead">rulemason 是给 AI 编码工具定的一套规矩，外加写后 Hook 快检与每次改动都要过的关卡。支持 Claude Code、Cursor、Codex、OpenCode、Antigravity。规矩写在项目里，AI 写方案、写代码、写文档时照着做。</p>
-        <ul class="cards">
-          <li>
-            <h3><span class="index">01</span>重复</h3>
-            <p>同一段逻辑复制了好几份。每次写完，AI 先把这次改动里的重复精简掉，需求和对外行为保持不变。</p>
-          </li>
-          <li>
-            <h3><span class="index">02</span>死代码</h3>
-            <p>没人调用的函数和参数留在原处，为了「以后可能用到」套了一层又一层抽象。同一段逻辑出现第二次就抽成函数，不留没人调用的参数和函数。</p>
-          </li>
-          <li>
-            <h3><span class="index">03</span>难读</h3>
-            <p>功能加上去以后，语法越来越复杂，连工程师自己都很难看懂。出了问题不好查，想整理成材料拿出去也拿不出手。</p>
-          </li>
-        </ul>
-      </div>
+    <div class="compat wrap">
+      <span>支持的 AI 编码工具</span>
+      <a href="#tools"><b class="claude" aria-hidden="true">✳</b>Claude Code</a>
+      <a href="#tools"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0 23 6 12 12 1 6ZM1 7l10 6v11L1 18zm22 0L13 24V13Z" fill="currentColor"/></svg>Cursor</a>
+      <a href="#tools"><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 19a5 5 0 0 1-2-9 7 7 0 0 1 14 1 4 4 0 0 1-1 8zM8 10l2 2-2 2m5 0h3"/></svg>Codex</a>
+      <a href="#tools"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M2 1h20v22H2zM7 6v12h10V6z"/><path fill="#94a3b8" d="M7 6h10v7H7z"/></svg>OpenCode</a>
+      <a href="#tools"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 20C9 20 7 4 12 4s3 16 10 16" stroke="#3468ed" fill="none" stroke-width="3.6" stroke-linecap="round"/></svg>Antigravity</a>
+    </div>
+    <section id="steps" class="wrap switcher">
+      <div class="section-title"><p class="label">QUICK START</p><h2>从你手头的任务开始</h2></div>
+      <div class="options" hidden>
+          <button type="button" data-panel="task-0">首次接入</button>
+          <button type="button" data-panel="task-1">日常巡检</button>
+          <button type="button" data-panel="task-2">存量清理</button>
+        </div>
+      <article class="task" id="task-0">
+        <div>
+          <h3>先看看会改哪些文件</h3>
+          <p>需要 Python 3.11 或更高版本和 <a href="https://docs.astral.sh/uv/">uv</a>。安装后，在项目根目录预览接入计划。</p>
+          <ol>
+            <li><span>终端</span><div class="command">
+            <code id="cmd-0-0">rulemason init --plan</code>
+            <button class="copy" type="button" data-for="cmd-0-0" aria-label="复制命令 rulemason init --plan" hidden><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9h11v12H9zM15 6V3H3v12h3"/></svg></button>
+          </div>
+              <p>只预览，不写入文件。</p></li>
+            <li><span>终端</span><div class="command">
+            <code id="cmd-0-1">rulemason init</code>
+            <button class="copy" type="button" data-for="cmd-0-1" aria-label="复制命令 rulemason init" hidden><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9h11v12H9zM15 6V3H3v12h3"/></svg></button>
+          </div>
+              <p>勾选工具，核对计划后确认写入。</p></li>
+            <li><span>AI 工具</span><div class="command">
+            <code id="cmd-0-2">/rulemason</code>
+            <button class="copy" type="button" data-for="cmd-0-2" aria-label="复制命令 /rulemason" hidden><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9h11v12H9zM15 6V3H3v12h3"/></svg></button>
+          </div>
+              <p>在 AI 工具里确认项目简介、红线和测试命令。</p></li>
+          </ol>
+        </div>
+        <figure class="demo">
+          <figcaption><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m5 6 6 6-6 6m8 0h7"/></svg> 接入样例 · 0.8.69</figcaption>
+          <div><p class="input">rulemason init --tools cursor --yes</p>
+<p class="output">## 文件计划</p>
+<p class="output">新增 19 个文件：规则副本 9、配置 3、skill 5、入口 2</p>
+<p class="output">下一步：在 AI 工具中运行 /rulemason，补项目简介、红线并确认命令表。</p>
+</div>
+          <p>仅含 main.py 的新仓库，节选自实际输出。示例中的 --yes 会跳过确认。</p>
+        </figure>
+      </article>
+      <article class="task" id="task-1">
+        <div>
+          <h3>确认规则和工具入口仍然一致</h3>
+          <p>巡检只读。检查失败时先核对提示，升级后可预览项目副本的变化。</p>
+          <ol>
+            <li><span>终端</span><div class="command">
+            <code id="cmd-1-0">rulemason check</code>
+            <button class="copy" type="button" data-for="cmd-1-0" aria-label="复制命令 rulemason check" hidden><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9h11v12H9zM15 6V3H3v12h3"/></svg></button>
+          </div>
+              <p>查看当前状态和下一步。</p></li>
+            <li><span>终端</span><div class="command">
+            <code id="cmd-1-1">rulemason check --json</code>
+            <button class="copy" type="button" data-for="cmd-1-1" aria-label="复制命令 rulemason check --json" hidden><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9h11v12H9zM15 6V3H3v12h3"/></svg></button>
+          </div>
+              <p>在 CI 中读取 next.code，并检查退出码。</p></li>
+            <li><span>终端</span><div class="command">
+            <code id="cmd-1-2">rulemason update --dry-run</code>
+            <button class="copy" type="button" data-for="cmd-1-2" aria-label="复制命令 rulemason update --dry-run" hidden><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9h11v12H9zM15 6V3H3v12h3"/></svg></button>
+          </div>
+              <p>只预览。确定后再运行 rulemason update。</p></li>
+          </ol>
+        </div>
+        <figure class="demo">
+          <figcaption><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m5 6 6 6-6 6m8 0h7"/></svg> 巡检样例 · 0.8.69</figcaption>
+          <div><p class="input">rulemason check</p>
+<p class="output">补项目信息：在 AI 工具中运行 /rulemason</p>
+<p class="input">rulemason update --dry-run</p>
+<p class="output">将更新的文件：无，已是当前版本</p>
+</div>
+          <p>接入后的命令输出节选。副本已是当前版本，项目简介仍需确认。</p>
+        </figure>
+      </article>
+      <article class="task" id="task-2">
+        <div>
+          <h3>先诊断，再选一个模块</h3>
+          <p>在 AI 工具里调用技能。先了解哪些模块值得清理，再决定这次改什么。</p>
+          <ol>
+            <li><span>AI 工具</span><div class="command">
+            <code id="cmd-2-0">/rulemason cleanup</code>
+            <button class="copy" type="button" data-for="cmd-2-0" aria-label="复制命令 /rulemason cleanup" hidden><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9h11v12H9zM15 6V3H3v12h3"/></svg></button>
+          </div>
+              <p>不带模块名时只诊断，不改文件。</p></li>
+            <li><span>AI 工具</span><div class="command">
+            <code id="cmd-2-1">/rulemason cleanup src</code>
+            <button class="copy" type="button" data-for="cmd-2-1" aria-label="复制命令 /rulemason cleanup src" hidden><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9h11v12H9zM15 6V3H3v12h3"/></svg></button>
+          </div>
+              <p>将 src 换成实际模块。先看计划，确认后才修改。</p></li>
+          </ol>
+        </div>
+        <figure class="demo">
+          <figcaption><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m5 6 6 6-6 6m8 0h7"/></svg> 清理流程示意</figcaption>
+          <div><p class="input">/rulemason cleanup</p>
+<p class="output">查看候选模块，核对生产文件和测试文件。</p>
+<p class="input">/rulemason cleanup src</p>
+<p class="output">确认计划 → 修改 → 复测 → 由你提交</p>
+</div>
+          <p>示意步骤，实际顺序取决于仓库。查看下方清理报告，核对改前和改后的范围。</p>
+        </figure>
+      </article>
     </section>
-
-    <section id="steps" class="reveal">
+    <section id="flow" class="tint">
       <div class="wrap">
-        <p class="kicker">02</p>
-        <h2>读、守、查</h2>
-        <p class="section-lead">先把规矩放进项目，写的时候照着守，写完再过关卡。方案和代码的关卡需要 <a href="https://github.com/Fission-AI/OpenSpec" target="_blank" rel="noopener noreferrer">OpenSpec</a>（<code>npm install -g @fission-ai/openspec@latest</code>）。没装也能先接入规矩和 lint，装好后运行 <code>rulemason update</code> 补齐。</p>
-
-        <article class="step" id="read">
-          <h3><span class="mark">读</span> 先读项目规则</h3>
-          <p><code>rulemason init</code> 只写计划里列出的文件，不提交、不推送。结尾会给出 <code>check</code> 的结论、这次改了哪些文件，以及下一步。然后在 AI 工具里运行一次 <code>/rulemason</code>，核对项目简介、确认红线和命令表。</p>
-          <p>规矩只在一处维护。每个工具读同一份只读副本，副本随项目提交。同事、云端 agent 和 CI 不装 rulemason 也能读到。</p>
-          <figure>
-            <img class="shot live" src="/assets/r1-init.gif" width="1200" height="700" alt="rulemason init：勾选工具、查看计划、确认后写入，并列出改动的文件和下一步" loading="lazy">
-            <img class="shot still" src="/assets/stills/r1-init.png" width="1200" height="700" alt="rulemason init：勾选工具、查看计划、确认后写入，并列出改动的文件和下一步" loading="lazy">
-            <figcaption>rulemason init</figcaption>
-          </figure>
-        </article>
-
-        <article class="step" id="keep">
-          <h3><span class="mark">守</span> 方案与代码守约定</h3>
-          <p>走 OpenSpec 时，关卡由 AI 按规矩执行。方案写完、写代码前各查一次。有 key 才把方案交给 Jev；没有 key 时不调用 Jev，设计文档的格式在本机检查，其余规则记为待人工。<code>rulemason judge --change 功能名 --lint-only</code> 只查格式，不联网。</p>
-          <p>九条写法规矩全程生效。例如每个文件第一行写它是干什么的，主流程按步骤写注释，错误不在内部被悄悄吞掉。Python 由 ruff 检查，React 由 ESLint 检查。PRD、方案、规格要写「这次不做什么」，每个决策要写被否决的备选，风险要写对策，上线要写回滚方式。</p>
-          <figure>
-            <img class="shot live" src="/assets/r7-judge.gif" width="1200" height="700" alt="judge --lint-only 查出 3 条设计文档格式问题，补上否决理由、风险对策和回滚说明后通过" loading="lazy">
-            <img class="shot still" src="/assets/stills/r7-judge.png" width="1200" height="700" alt="judge --lint-only 查出 3 条设计文档格式问题，补上否决理由、风险对策和回滚说明后通过" loading="lazy">
-            <figcaption>rulemason judge --lint-only</figcaption>
-          </figure>
-          <p>中文排版和套话卫生由 <code>rulemason result-check --file</code> 与写后 Hook 在本机确定性检查（不调用模型、不依赖判断层；文案卫生预设含 5 条写作原则与 3 组对照，默认 hint 只提示不阻断）。界面长文案检查则需要开启判断：禁词和短标签在本机查，较长文案有 key 才交给 Jev，没开判断就跳过并写明「判断层未装」。</p>
-          <figure>
-            <img class="shot live" src="/assets/r8-result-check.gif" width="1200" height="700" alt="result-check 标出套话收尾和中文排版问题，改完文字后通过" loading="lazy">
-            <img class="shot still" src="/assets/stills/r8-result-check.png" width="1200" height="700" alt="result-check 标出套话收尾和中文排版问题，改完文字后通过" loading="lazy">
-            <figcaption>rulemason result-check</figcaption>
-          </figure>
-        </article>
-
-        <article class="step" id="check">
-          <h3><span class="mark">查</span> lint、测试、审查</h3>
-          <p>写完代码，关卡会让 AI 先精简这次改动里的重复、死代码、多余的抽象和绕弯的逻辑，再请一个独立的审查者看一遍，然后跑 ruff 和测试。必须修的问题，以及改动范围内能安全修的意见，会自动修好再审，最多两轮。两轮后还有必须修的，就停下来说明。</p>
-          <p>审查者拿不到文件和命令，只看交给它的改动和方案，从需求符合、正确性、安全、代码质量、测试、改动是否干净六个方面给出结论。只修这次改动新引入的问题；改动前就有的问题列出数量，不顺手乱改。Claude Code 里精简这一步用它自带的 <code>/simplify</code>。</p>
-          <p>规矩副本被改、工具入口缺失、lint 没继承基础规则时，<code>rulemason check</code> 以非 0 退出，放进 CI 就能拦住。只有记录的版本号更旧、副本内容相同时，仍以 0 退出。</p>
-          <figure>
-            <img class="shot live" src="/assets/r4-check.gif" width="1200" height="700" alt="手改规矩副本后 rulemason check 退出码为 1，update 恢复后退出码为 0" loading="lazy">
-            <img class="shot still" src="/assets/stills/r4-check.png" width="1200" height="700" alt="手改规矩副本后 rulemason check 退出码为 1，update 恢复后退出码为 0" loading="lazy">
-            <figcaption>rulemason check</figcaption>
-          </figure>
-        </article>
-      </div>
-    </section>
-
-    <section id="flow" class="reveal">
-      <div class="wrap">
-        <p class="kicker">03</p>
-        <h2>怎么工作</h2>
-        <p class="section-lead">四段防线：写前保持轻量，写中当场快检，收尾聚焦审查，提交/PR 由 CI 兜底。有 key 才用 Jev；没有 key 时不调用 Jev。</p>
-        <ol class="flow">
-          <li class="band">
-            <div class="band-head">
-              <h3>1. 写前：规则与方案</h3>
-              <p class="always">不膨胀上下文</p>
-            </div>
-            <ul class="nodes">
-              <li class="node">常驻 5 份规则<br>九条写法、外部操作与密钥<br>Python / React 落法、界面文案三档、编码审慎</li>
-              <li class="node">按节点精准指路<br>方案写法、产品产物审慎<br>文案卫生（5 原则 + 3 对照）、中文排版</li>
-              <li class="node decision"><code>/openspec-propose</code><br><code>judge</code> 审方案（有 key 才用 Jev）</li>
-            </ul>
-            <ul class="branches">
-              <li><span class="tag">格式问题</span><span>回到写方案。格式在本机检查，不调用 Jev。</span></li>
-              <li><span class="tag stop">碰到红线</span><span>停下问你。</span></li>
-              <li><span class="tag">通过</span><span><code>/openspec-apply-change</code> 写代码前再查一次，有 key 才用 Jev。</span></li>
-              <li><span class="tag">无 key</span><span>不调用 Jev。格式在本机，其余待人工。<code>--lint-only</code> 只查格式。</span></li>
-            </ul>
-          </li>
-          <li class="band">
-            <div class="band-head">
-              <h3>2. 写中：工具 Hook 快检</h3>
-              <p class="always">有问题当场喂回 AI</p>
-            </div>
-            <ul class="nodes">
-              <li class="node"><code>.py</code> → <code>ruff</code><br>语法与基础风格</li>
-              <li class="node"><code>.ts</code> / <code>.tsx</code> → <code>eslint</code><br>语法与复杂度</li>
-              <li class="node"><code>.md</code> → <code>cjk</code> + <code>prose</code>（hint）<br>不跑全量测试 / 不联网</li>
-            </ul>
-          </li>
-          <li class="band">
-            <div class="band-head">
-              <h3>3. 收尾：检查点与审查</h3>
-              <p class="always">聚焦逻辑与边界</p>
-            </div>
-            <ol class="chain">
-              <li><p class="node">自动精简</p></li>
-              <li><p class="node">独立审查<br>最多两轮</p></li>
-              <li><p class="node">ruff / 前端 lint<br>全量测试</p></li>
-              <li><p class="node">界面文案 <code>judge</code><br>需开启；长文案有 key 才用 Jev</p></li>
-              <li><p class="node"><code>verification.md</code><br><code>/openspec-archive-change</code></p></li>
-            </ol>
-          </li>
-          <li class="band">
-            <div class="band-head">
-              <h3>4. 提交 / PR：Git / CI 兜底</h3>
-              <p class="always">绕不过的终防线</p>
-            </div>
-            <ol class="chain">
-              <li><p class="node"><code>rulemason check</code></p></li>
-              <li><p class="node"><code>ruff</code> / <code>eslint</code></p></li>
-              <li><p class="node"><code>pytest</code></p></li>
-              <li><p class="node"><code>result-check</code></p></li>
-              <li><p class="node">分支保护</p></li>
-            </ol>
-          </li>
-        </ol>
-        <ul class="notes">
-          <li>自动精简只动这次改动，需求、对外行为和接口保持不变。</li>
-          <li>独立审查最多两轮。两轮后还有必须修的，就停下来说明。不把逐条审代码交给你。</li>
-          <li>不走 OpenSpec 的小改动：项目有 <code>openspec/</code> 时先读已写好的规格。会破坏已承诺的行为就先停下问你；不会就直接改，改完跑 ruff 和测试。这两种情况都不做自动精简和独立审查，也不写 <code>verification.md</code>。</li>
-        </ul>
-      </div>
-    </section>
-
-    <section id="compare" class="reveal">
-      <div class="wrap">
-        <p class="kicker">04</p>
-        <h2>用和不用，差在哪</h2>
-        <div class="table-wrap" tabindex="0" role="region" aria-label="用和不用的对比，可以横向滚动">
+        <div class="section-title"><p class="label">WORKFLOW</p><h2>一次改动，怎样走到交付</h2></div>
+        <div id="pain" class="phases">
+          <article id="read"><b>01</b><h3>写前，明确规则</h3><p>工具从项目入口读取共享规则。配合 OpenSpec 时，在方案写完和实施之前检查已约定的红线。</p><a href="/assets/r1-init.gif">init GIF</a> · <a href="/assets/r7-judge.gif">judge GIF</a></article>
+          <article id="keep"><b>02</b><h3>写后，及时反馈</h3><p>已配置的 Hook 按文件类型调用 Ruff、ESLint 或中文排版和文案检查，及时指出问题。</p><a href="/assets/r8-result-check.gif">result-check GIF</a></article>
+          <article id="check"><b>03</b><h3>收尾，验证结果</h3><p>AI 先精简本次改动，再请独立审查者复核，运行 lint 和测试。记录通过、失败和跳过的项目。</p><a href="/assets/r4-check.gif">check GIF</a></article>
+          <article><b>04</b><h3>提交，交给 CI</h3><p>由你提交。将 rulemason check 加入 CI，核对副本和工具入口。分支保护需要在仓库中另行配置。</p></article>
+        </div>
+        <details id="compare">
+          <summary>接入前后有什么变化？</summary>
+          <div class="table-wrap" tabindex="0" role="region" aria-label="用和不用的对比，可以横向滚动">
           <table>
             <thead>
               <tr>
@@ -274,7 +214,7 @@
               <tr>
                 <th scope="row">AI 说「写完了」</th>
                 <td>你自己跑 lint、跑测试、逐行审</td>
-                <td>ruff、测试、前端 lint 自动跑完，必须修的问题修好再审一遍</td>
+                <td>AI 按项目命令表运行 lint 和测试，修复阻断问题后再审</td>
               </tr>
               <tr>
                 <th scope="row">写代码之前</th>
@@ -302,16 +242,41 @@
                 <td>读可以直接做；改东西每次都要你同意；删除只给入口，由人操作；密钥不进对话</td>
               </tr>
             </tbody>
-          </table>
-        </div>
+          </table></div>
+        </details>
       </div>
     </section>
-
-    <section id="case" class="reveal">
+    <section id="cleanup" class="wrap switcher">
+      <div class="section-title"><p class="label">CLEANUP REPORT</p><h2>超限数下降，代码就变简单了吗？</h2></div>
+      <p>切换隔离样例，看看哪些变化能算作生产代码的改善。数字来自实际测量，并非当前仓库的实时报告。</p>
+      <div class="options" hidden>
+          <button type="button" data-panel="metric-0">只改测试</button>
+          <button type="button" data-panel="metric-1">文件改名</button>
+          <button type="button" data-panel="metric-2">移除文件</button>
+          <button type="button" data-panel="metric-3">跨提交复核</button>
+        </div>
+      <article id="metric-0" class="metric">
+        <dl><div><dt>生产超限数</dt><dd>0 → 0</dd></div><div><dt>测试超限数</dt><dd>1 → 0</dd></div></dl>
+        <div><h3>降的是测试函数的复杂度</h3><p>含测试时用 <code>with-tests</code> 分列两组。引用生产结论前，先核对 <code>productionUsable</code>。</p><a href="https://github.com/rulemason/rulemason/blob/main/README.md#进阶">查看取证步骤 <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a></div>
+      </article>
+      <article id="metric-1" class="metric">
+        <dl><div><dt>src/a.py</dt><dd>1</dd></div><div><dt>src/b.py</dt><dd>1</dd></div></dl>
+        <div><h3>只改了路径，读数保持不变</h3><p>纯改名需要唯一的同内容匹配，文件模式、分组和函数读数也要一致。有多个候选时，先核对路径。</p><a href="https://github.com/rulemason/rulemason/blob/main/README.md#进阶">查看取证步骤 <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a></div>
+      </article>
+      <article id="metric-2" class="metric">
+        <dl><div><dt>配对文件</dt><dd>0 → 0</dd></div><div><dt>移除的超限项</dt><dd>1</dd></div></dl>
+        <div><h3>移除文件单独统计</h3><p>本例删除的文件里有一个超限函数。比较仍然存在的配对文件，无法据此认定函数变简单了。</p><a href="https://github.com/rulemason/rulemason/blob/main/README.md#进阶">查看取证步骤 <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a></div>
+      </article>
+      <article id="metric-3" class="metric">
+        <dl><div><dt>生产超限数</dt><dd>1 → 0</dd></div><div><dt>再次编辑后</dt><dd>需重测</dd></div></dl>
+        <div><h3>核对证据能否继续使用</h3><p>只有显式指定可信 Ruff 并用 <code>--verify-ruff</code> 核验隔离参数、提交历史和目标后，才可能复用。普通记录、前端与查重在提交变化后需重测。</p><a href="https://github.com/rulemason/rulemason/blob/main/README.md#进阶">查看取证步骤 <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a></div>
+      </article>
+    </section>
+    <section id="case" class="tint">
       <div class="wrap">
-        <p class="kicker">05</p>
+        <p class="label">CASE STUDY</p>
         <h2>一次真实整理</h2>
-        <p class="section-lead">一个已有项目里的权限判定模块，由助手按 RuleMason 0.8.29 的规则整理。<code>rulemason init</code> 写入规则和入口，这份业务代码原样未动。当时没有可用的 AI 编码 CLI，没有做同一需求下的两组生成对照。</p>
+        <p class="section-lead">一个已有项目里的权限判定模块，由助手按 rulemason 0.8.29 的规则整理。<code>rulemason init</code> 写入规则和入口，这份业务代码原样未动。当时没有可用的 AI 编码 CLI，没有做同一需求下的两组生成对照。</p>
         <p>同一条点评者判定原来写了两遍，整理后收成一个函数，两处调用。文件开头补了一句这个模块是做什么的。</p>
         <ul class="case-facts">
           <li><strong>行为测试 16 到 16</strong> 先在未改的模块上补了 4 条锁定用例，16 条通过；整理后再跑，仍是 16 条通过。</li>
@@ -319,6 +284,7 @@
           <li><strong>ruff 0 到 0</strong> <code>ruff check</code> 整理前后都是 0。</li>
           <li><strong>120 行到 130 行</strong> <code>access.py</code> 行数变多，不能当作质量变好，也不是少写了代码。</li>
         </ul>
+        <details><summary>查看整理前后的代码、验证记录与视频</summary>
         <figure>
           <div class="case-shot" tabindex="0" role="region" aria-label="整理前后的代码，窄屏可以横向滚动">
             <img src="/assets/case-access-before-after.png" width="1837" height="576" alt="整理前同一条判定写了两遍，整理后抽成一处">
@@ -330,17 +296,17 @@
           <figcaption>同一次整理的核验记录</figcaption>
         </figure>
         <figure>
-          <video class="case-video" controls playsinline preload="metadata" poster="/assets/case-access-poster.jpg" width="1920" height="1080">
+          <video class="case-video" controls playsinline preload="none" poster="/assets/case-access-poster.jpg" width="1920" height="1080">
             <source src="/assets/case-access-contrast.mp4" type="video/mp4">
           </video>
           <figcaption>82 秒对照演示，不是屏幕操作实录。用页面上的控件播放。</figcaption>
         </figure>
+        </details>
       </div>
     </section>
-
-    <section id="tools" class="reveal">
+    <section id="tools" class="plain">
       <div class="wrap">
-        <p class="kicker">06</p>
+        <p class="label">INTEGRATIONS</p>
         <h2>支持的工具</h2>
         <p class="section-lead">OpenSpec 的命令由 <code>openspec init</code> 生成，不同版本的文件名以它写出的为准。OpenSpec 2.0 中，Claude Code、Cursor、OpenCode、Antigravity 用技能名（如 <code>/openspec-propose</code>）；Codex 用 <code>$</code> 加上技能名。</p>
         <div class="table-wrap" tabindex="0" role="region" aria-label="支持的工具，可以横向滚动">
@@ -395,32 +361,26 @@
         </div>
       </div>
     </section>
-
-    <section id="safety" class="reveal">
+    <section id="safety" class="tint">
       <div class="wrap">
-        <p class="kicker">07</p>
+        <p class="label">PROJECT SAFETY</p>
         <h2>让你放心的设计</h2>
         <ul class="safety">
           <li><strong>先看清楚再写。</strong><code>init</code> 和 <code>remove</code> 先列出要改哪些文件，确认后才写。<code>update</code> 会直接刷新它自己管的副本和入口；你的文件（ruff、ESLint、<code>openspec/config.yaml</code> 等）缺了配置时，先列出补齐计划，确认后才写。<code>--plan</code> 和 <code>--dry-run</code> 只看计划，什么都不写。</li>
           <li><strong>不替你提交，不替你推送。</strong>写完的改动留在工作区，由你检查后提交。</li>
           <li><strong>你的配置它不硬改。</strong>ruff 配置里写了 <code>select</code>、继承了项目外的配置、ESLint 写法认不出来时，只报告文件、行号、原文和改法。</li>
-          <li><strong>老项目不会一接入就炸。</strong>运行 <code>/rulemason</code> 先建基线，等你确认才写。之后关卡只修新引入的问题。不整条关掉规则，也不提高全局复杂度上限。</li>
+          <li><strong>老项目先记录已有问题。</strong>运行 <code>/rulemason</code> 先建基线，等你确认才写。之后关卡只修新引入的问题。不整条关掉规则，也不提高全局复杂度上限。</li>
           <li><strong>CI 能拦。</strong>规矩副本被改、工具入口缺失、lint 没继承基础规则时，<code>rulemason check</code> 以非 0 退出。只有记录的版本号更旧、副本内容相同时，仍以 0 退出。</li>
           <li><strong>密钥不经过对话。</strong><code>rulemason key</code> 在你自己的终端里输入，不显示，也不进命令历史，写在本机的 <code>~/.config/rulemason/env</code>（POSIX 上权限 600），不进任何仓库。环境变量 <code>TYPESAFE_API_KEY</code> 优先于这个文件。</li>
           <li><strong>随时能卸。</strong><code>rulemason remove --plan</code> 先看会删什么，确认后再卸。生成的副本、skill、标记块和 <code>rulemason</code> 添加的 Hook 条目会去掉（保留用户自有 Hook；未修改的 OpenCode 插件才会删除）。你手改过、已经对不上记录的副本会留下并写在计划里。项目简介、红线和命令表留在 <code>AGENTS.md</code> 里。</li>
           <li><strong>Hook 只合并，不覆盖。</strong>为已选工具生成写后 Hook 时保留原有条目；现有 JSON 损坏时只提示，不强写覆盖。</li>
         </ul>
-        <figure>
-          <img class="shot live" src="/assets/r6-remove-plan.gif" width="1200" height="980" alt="rulemason remove --plan 只列出卸载计划，工作区没有改动" loading="lazy">
-          <img class="shot still" src="/assets/stills/r6-remove-plan.png" width="1200" height="980" alt="rulemason remove --plan 只列出卸载计划，工作区没有改动" loading="lazy">
-          <figcaption>rulemason remove --plan</figcaption>
-        </figure>
+        <a href="/assets/r6-remove-plan.gif">查看卸载预览 · GIF</a>
       </div>
     </section>
-
-    <section id="faq" class="faq reveal">
+    <section id="faq" class="faq">
       <div class="wrap">
-        <p class="kicker">08</p>
+        <p class="label">FAQ</p>
         <h2>常见问题</h2>
         <details>
           <summary>和自己手写一份 AGENTS.md 或 CLAUDE.md 有什么区别？</summary>
@@ -428,7 +388,7 @@
         </details>
         <details>
           <summary>和 OpenSpec 是什么关系？</summary>
-          <p>OpenSpec 管「方案怎么写、怎么一步步落地」，rulemason 管「写的时候守什么规矩、写完要过哪些关」。rulemason 把方案写法规则补进 <code>openspec/config.yaml</code>，把关卡挂到 apply 和 archive 上。没有 OpenSpec 时，只接入规矩和 lint。</p>
+          <p>OpenSpec 管「方案怎么写、怎么一步步落地」，rulemason 管「写的时候守什么规矩、写完要过哪些关」。rulemason 把方案写法规则补进 <code>openspec/config.yaml</code>，把关卡挂到 apply 和 archive 上。没有 OpenSpec 也能使用共享规则、lint 和巡检。</p>
         </details>
         <details>
           <summary>和 superpowers、get-shit-done（GSD）这类工作流插件冲突吗？</summary>
@@ -453,16 +413,17 @@
       </div>
     </section>
   </main>
-
-  <footer class="site-footer">
+  <footer>
     <div class="wrap">
-      <p>© 2026 jincheng-xie</p>
-      <p><a href="https://github.com/rulemason/rulemason/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Apache-2.0</a></p>
-      <p><a href="https://github.com/rulemason/rulemason" target="_blank" rel="noopener noreferrer">GitHub</a></p>
-      <p><a href="https://pypi.org/project/rulemason/" target="_blank" rel="noopener noreferrer">PyPI</a></p>
-      <p><a href="/en/" hreflang="en" lang="en">English</a></p>
+      <b>rulemason</b>
+      <span>© 2026 jincheng-xie</span>
+      <a href="https://github.com/rulemason/rulemason/blob/main/LICENSE">Apache-2.0</a>
+      <a href="https://github.com/rulemason/rulemason">GitHub</a>
+      <a href="https://pypi.org/project/rulemason/">PyPI</a>
+      <a href="#content">回到顶部 ↑</a>
     </div>
   </footer>
+  <p class="notice" id="copy-status" role="status" data-done="命令已复制" data-fail="无法复制，请手动复制选中的命令"></p>
   <script src="/js/site.js"></script>
 </body>
 </html>
