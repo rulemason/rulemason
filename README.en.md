@@ -311,6 +311,10 @@ Exit 0 means the current strict check passed. Exit 1 still means stop, even for 
 
 The read-only CI audit compares test commands and their scope. Collection and version queries do not count as test runs. Filtered runs cannot establish full coverage. It recognizes `python -m pytest`, `uv run pytest -rs`, and the existing `make test` alias.
 
+Ruff file lists, settings queries and help, including `rulemason check --help`, do not count as checks. Review changes to rule selection, exclusions or configuration. Output formatting and `rulemason check --json` preserve coverage.
+
+The CI test environment finding locates `PYTEST_ADDOPTS` without printing its value. Job settings override workflow settings and step settings override both. An empty string clears inherited options. Collection alone does not run tests. Review filters, expressions and nonempty inline assignments manually.
+
 The audit separates events and target branches or tags. Review complex filters manually. A separate notice locates jobs or steps allowing failure, direct `|| true` fallbacks, and Ruff’s `--exit-zero`. Check the actual workflow and branch protection to determine the effect on merging.
 
 Run your project's lint, tests, and `rulemason check` together in GitHub Actions, and mark the job as required before merge. Read the version directly from the `rulemason:` line in `.rulemason.yaml` so you do not have to edit the workflow after `rulemason update`, and CI does not fail just because someone upgraded their own machine. If that recorded version is older and the copy contents match, the exit code is still 0.

@@ -6,12 +6,12 @@ import re
 import shlex
 from collections import defaultdict
 from dataclasses import dataclass, replace
-from enum import IntEnum
+from enum import Enum, IntEnum
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class State(IntEnum):
@@ -28,12 +28,38 @@ def _literal(value: str | bool) -> str:
     return text
 
 
+class PytestEnv(Enum):
+    CLEAR = ""
+    QUERY = "只收集或查询"
+    UNCERTAIN = "测试范围无法确认"
+
+
 class Step(BaseModel):
     condition: bool | str = Field(True, alias="if")
     allow_failure: bool | str = Field(False, alias="continue-on-error")
     run: str = ""
     uses: str = ""
     directory: str = Field("", alias="working-directory")
+    pytest_env: PytestEnv | None = Field(None, alias="env")
+
+    @field_validator("pytest_env", mode="before")
+    @classmethod
+    def classify_env(cls, env: Any) -> PytestEnv | None:
+        """仅保留范围类别。未设置时继承，显式空字符串覆盖上层。"""
+        if not isinstance(env, dict):
+            return PytestEnv.UNCERTAIN
+        if "PYTEST_ADDOPTS" not in env:
+            return None
+        value = env["PYTEST_ADDOPTS"]
+        if not isinstance(value, str) or "$" in value:
+            return PytestEnv.UNCERTAIN
+        try:
+            args = _pytest_selection(tuple(shlex.split(value)))
+        except ValueError:
+            return PytestEnv.UNCERTAIN
+        if not args:
+            return PytestEnv.CLEAR
+        return PytestEnv.QUERY if _INFO_ONLY.intersection(args) else PytestEnv.UNCERTAIN
 
     def state(self, parent: State) -> State:
         value = _literal(self.condition)
@@ -62,6 +88,7 @@ class Command:
     location: str = ""
     warning: str = ""
     filtered: bool = False
+    pytest_env: PytestEnv | None = None
 
 
 def _load_workflow(root: Path, path: Path) -> Workflow:
@@ -127,14 +154,19 @@ def _events(flow: Workflow, file: str) -> set[Scope]:
     return groups
 
 
-def _tokens(words: list[str]) -> tuple[str, ...]:
-    pytest_options = False
+def _pytest_entry(tokens: tuple[str, ...]) -> bool:
+    return tokens[:1] == ("pytest",) or tokens == ("make", "test")
+
+
+def _tokens(words: list[str]) -> tuple[tuple[str, ...], PytestEnv | None]:
+    """返回去包装的命令与行内环境类别，未赋值或非 pytest 时类别为空。"""
+    override = None
     while words and re.match(r"^[A-Za-z_]\w*=", words[0]):
         if words[0].startswith("PYTEST_ADDOPTS="):
-            pytest_options = True
+            override = PytestEnv.CLEAR if words[0] == "PYTEST_ADDOPTS=" else PytestEnv.UNCERTAIN
         words = words[1:]
         if not words:
-            return (":",)  # 单独赋值也结束一条命令，不能让短路状态延续到下一行。
+            return (":",), None  # 单独赋值也结束一条命令，不能让短路状态延续到下一行。
     if words[:2] == ["uv", "run"]:
         words = words[2:]
         # 只跳过不带值且不切换工作目录的执行选项，保留命令自身参数。
@@ -144,10 +176,8 @@ def _tokens(words: list[str]) -> tuple[str, ...]:
             words = words[1:]
     if words[:2] in (["python", "-m"], ["python3", "-m"]):
         words = words[2:]
-    if pytest_options and words[:1] == ["pytest"]:
-        # 环境选项可能追加筛选，不执行 shell 展开。
-        return (*words, "$PYTEST_ADDOPTS")
-    return tuple(words)
+    tokens = tuple(words)
+    return tokens, override if _pytest_entry(tokens) else None
 
 
 def _invocation(tokens: tuple[str, ...], cwd: str, state: State) -> Command:
@@ -198,11 +228,11 @@ def _shell_marks(line: str):
     yield pos, pos, ""
 
 
-def _substitution(text: str) -> tuple[str, ...]:
+def _substitution(text: str) -> list[str]:
     # 仅简单命令可定位到特定检查。复杂替换不向外层泄漏运算符或改变工作目录。
     if any(op for _, _, op in _shell_marks(text)):
-        return ()
-    return _tokens(shlex.split(text))
+        return []
+    return shlex.split(text)
 
 
 def _segments(line: str):
@@ -214,7 +244,7 @@ def _segments(line: str):
             yield _substitution(line[left + 2:right - 1]), op
             parts.append("$unknown")
         else:
-            yield _tokens(shlex.split("".join(parts))), op
+            yield shlex.split("".join(parts)), op
             parts.clear()
         start = right
 
@@ -243,20 +273,20 @@ def _commands(script: str, directory: str, state: State) -> list[Command]:
         return [Command((), directory, min(state, State.UNKNOWN))]
     result = []
     active = state
-    segments = [part for line in script.replace("\\\n", " ").splitlines()
-                for part in _segments(line) if part[0] or part[1] == "substitution"]
-    for index, (words, op) in enumerate(segments):
+    segments = [(*_tokens(words), op) for line in script.replace("\\\n", " ").splitlines()
+                for words, op in _segments(line) if words or op == "substitution"]
+    for index, (words, override, op) in enumerate(segments):
         if op == "substitution":
-            result.append(_invocation(words, directory, min(active, State.UNKNOWN)))
+            result.append(replace(_invocation(words, directory, min(active, State.UNKNOWN)), pytest_env=override))
             continue
         if words[:1] == ("cd",) and len(words) == 2:
             directory = _cd(directory, words[1], active)
         else:
             following = ()
-            if index + 1 < len(segments) and segments[index + 1][1] != "substitution":
+            if index + 1 < len(segments) and segments[index + 1][2] != "substitution":
                 following = segments[index + 1][0]
             warning = _failure_reason(words, op, following)
-            result.append(replace(_invocation(words, directory, active), warning=warning))
+            result.append(replace(_invocation(words, directory, active), warning=warning, pytest_env=override))
         if op == "&&" and words == ("false",):
             active = State.DISABLED
         elif op == "||":
@@ -274,7 +304,8 @@ def _allow_reason(step: Step) -> str:
     return "continue-on-error" if value == "true" else "continue-on-error 无法确认"
 
 
-def _steps(root: Path, job: Job, parent: State, directory: str, stack: tuple[Path, ...]) -> list[Command]:
+def _steps(root: Path, job: Job, parent: State, directory: str, stack: tuple[Path, ...],
+           inherited: PytestEnv | None) -> list[Command]:
     # 1. 合并工作流、任务和单步默认目录及条件。
     state = job.state(parent)
     cwd = job.defaults.get("run", {}).get("working-directory", directory)
@@ -283,17 +314,24 @@ def _steps(root: Path, job: Job, parent: State, directory: str, stack: tuple[Pat
         return [Command((), cwd, min(state, State.UNKNOWN))]
     for index, step in enumerate(job.steps, 1):
         active = step.state(state)
+        env = step.pytest_env or job.pytest_env or inherited
         path = posixpath.normpath(step.directory or cwd)
         location = f"步骤 {index}"
         try:
             if step.uses.startswith("./"):
                 location += f" {step.uses}"
-                items = _local_action(root, step.uses, active, stack)
+                items = _local_action(root, step.uses, active, stack, env)
             elif step.run:
                 items = _commands(step.run, path, active)
             else:
                 continue
             for item in items:
+                if _pytest_entry(item.tokens):
+                    options = item.pytest_env or env
+                    # 不读取 Makefile，不能确定包装命令是否把变量传给 pytest。
+                    if item.tokens == ("make", "test") and options == PytestEnv.QUERY:
+                        options = PytestEnv.UNCERTAIN
+                    item = replace(item, pytest_env=options)
                 reasons = (item.warning, _allow_reason(step), _allow_reason(job))
                 reason = "、".join(dict.fromkeys(r for r in reasons if r))
                 commands.append(replace(item, warning=reason, location=f"{location} {item.location}".strip()))
@@ -303,7 +341,8 @@ def _steps(root: Path, job: Job, parent: State, directory: str, stack: tuple[Pat
     return commands
 
 
-def _local_action(root: Path, ref: str, state: State, stack: tuple[Path, ...]) -> list[Command]:
+def _local_action(root: Path, ref: str, state: State, stack: tuple[Path, ...],
+                  env: PytestEnv | None) -> list[Command]:
     # 只展开可核实的本地组合动作，未知的封装保留为待核实。
     folder = (root / ref).resolve()
     if folder.is_relative_to(root) and folder not in stack and len(stack) < 6:
@@ -312,7 +351,7 @@ def _local_action(root: Path, ref: str, state: State, stack: tuple[Path, ...]) -
             if path.is_file():
                 action = _load_workflow(root, path).runs
                 if action and action.using == "composite":
-                    return _steps(root, action, state, ".", (*stack, folder))
+                    return _steps(root, action, state, ".", (*stack, folder), env)
                 break
     return [Command((), ".", min(state, State.UNKNOWN))]
 
@@ -327,7 +366,7 @@ def _scopes(root: Path, files: list[str]) -> dict[str, list[Command]]:
             commands = [
                 replace(c, location=f"{file} {name} {c.location}")
                 for name, job in (flow.jobs or {"": flow}).items()
-                for c in _steps(root, job, State.PRESENT, default, ())
+                for c in _steps(root, job, State.PRESENT, default, (), flow.pytest_env)
             ]
             for scope in sorted(_events(flow, file), key=lambda s: s.label):
                 groups[scope].extend(commands)
@@ -387,15 +426,21 @@ def _pytest_target_scope(actual: str, required: str) -> State:
     return State.UNKNOWN if source.is_relative_to(target) else State.MISSING
 
 
-def _test_match(words: tuple[str, ...], target: tuple[str, ...]) -> State:
-    if words[0] != "pytest" or (target[0] != "pytest" and target != ("make", "test")):
+def _test_match(command: Command, expected: Command) -> State:
+    words, target = command.tokens, expected.tokens
+    if words == target == ("make", "test"):
+        return State.UNKNOWN if PytestEnv.UNCERTAIN in (command.pytest_env, expected.pytest_env) else State.PRESENT
+    if words[0] != "pytest" or not _pytest_entry(target):
         if words[:len(target)] != target:
             return State.MISSING
         return State.PRESENT if words == target else State.UNKNOWN
 
     # 1. 查询和收集不执行测试。仅 make test 沿用无筛选的 pytest 别名。
-    if _INFO_ONLY.intersection(words[1:]):
+    if command.pytest_env == PytestEnv.QUERY or _INFO_ONLY.intersection(words[1:]):
         return State.MISSING
+    if PytestEnv.UNCERTAIN in (command.pytest_env, expected.pytest_env):
+        # 环境可追加其他测试目录，不能只用命令行位置参数断定缺少。
+        return State.UNKNOWN
     actual = _pytest_selection(words[1:])
     required = () if target == ("make", "test") else _pytest_selection(target[1:])
     if any("$" in arg for arg in actual):
@@ -408,6 +453,69 @@ def _test_match(words: tuple[str, ...], target: tuple[str, ...]) -> State:
     return State.UNKNOWN
 
 
+_RUFF_FORMATS = {"full", "concise", "json", "json-lines", "github", "gitlab",
+                 "junit", "grouped", "pylint", "azure", "rdjson", "sarif"}
+_RUFF_DISPLAY = {"--statistics", "--show-fixes", "--no-cache", "-n", "--exit-zero",
+                 "--quiet", "-q", "--verbose", "-v", "--silent", "-s"}
+_RUFF_DISPLAY.update(f"--output-format={value}" for value in _RUFF_FORMATS)
+
+
+def _ruff_scope(args: tuple[str, ...]) -> tuple[str, ...]:
+    """返回仍影响范围或含义未知的参数，保留选项顺序。"""
+    scope = []
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        index += 1
+        if arg == "--":
+            scope.extend(args[index - 1:])
+            break
+        if arg in _RUFF_DISPLAY:
+            continue
+        if arg == "--output-format" and index < len(args) and args[index] in _RUFF_FORMATS:
+            index += 1
+            continue
+        scope.append(arg)
+    return tuple(scope)
+
+
+def _ruff_match(args: tuple[str, ...], required: tuple[str, ...]) -> State:
+    # 只有简单位置参数可以按路径集合比较，不把选项的值误作额外目录。
+    actual = _ruff_scope(args) or (".",)
+    expected = _ruff_scope(required) or (".",)
+    if actual == expected:
+        return State.PRESENT
+    if any(arg.startswith("-") or not re.fullmatch(r"[\w./-]+", arg) for arg in (*actual, *expected)):
+        return State.UNKNOWN
+    paths = set(map(PurePosixPath, actual))
+    targets = set(map(PurePosixPath, expected))
+    if targets <= paths:
+        return State.PRESENT
+    return State.UNKNOWN if paths & targets else State.MISSING
+
+
+def _check_match(words: tuple[str, ...], target: tuple[str, ...]) -> State:
+    # 1. 其他工具仍按命令表前缀识别，不解析第三方脚本。
+    prefix = target[:2]
+    if prefix not in (("ruff", "check"), ("rulemason", "check")):
+        return State.PRESENT if words[:len(target)] == target else State.MISSING
+    if words[:2] != prefix:
+        return State.MISSING
+    args = words[2:]
+    # 只剥离末尾的简单报告重定向，不展开变量或解释其他 shell 语法。
+    if len(args) >= 2 and args[-2] in (">", ">>") and re.fullmatch(r"[\w./-]+", args[-1]):
+        args = args[:-2]
+    if {"--help", "-h"}.intersection(args):
+        return State.MISSING
+    if prefix[0] == "rulemason":
+        return State.PRESENT if args in ((), ("--json",)) else State.UNKNOWN
+    if {"--show-files", "--show-settings"}.intersection(args):
+        return State.MISSING
+
+    # 2. 命令表未指定路径时也接受明确的当前目录。
+    return _ruff_match(args, target[2:])
+
+
 def _match(actual: Command, expected: Command, is_test: bool, fragment: bool) -> State:
     words = actual.tokens
     if not words or ((words[0].startswith(("$", "./")) or words[0] in ("make", "bash", "sh", "zsh", "pwsh")) and words != expected.tokens):
@@ -415,13 +523,14 @@ def _match(actual: Command, expected: Command, is_test: bool, fragment: bool) ->
     target = expected.tokens
     if not target:
         return State.UNKNOWN
-    if not is_test and words[:len(target)] != target:
+    match = _test_match(actual, expected) if is_test else _check_match(words, target)
+    if match == State.MISSING:
         return State.MISSING
     if "$" in actual.directory:
         return min(actual.state, State.UNKNOWN)
     if actual.directory != expected.directory and not (fragment and actual.directory == "."):
         return State.MISSING
-    return min(actual.state, _test_match(words, target)) if is_test else actual.state
+    return min(actual.state, match)
 
 
 def _command_state(commands: list[Command], cmd: str, name: str, event: str, directory: str,
@@ -436,20 +545,26 @@ def _command_state(commands: list[Command], cmd: str, name: str, event: str, dir
         for command in commands:
             state = _match(command, part, name == "测试", not event)
             best = max(best, min(state, State.UNKNOWN) if command.filtered else state)
-            if command.warning and state == State.PRESENT:
+            if command.warning and (state == State.PRESENT or (
+                    state == State.UNKNOWN and command.state == State.PRESENT
+                    and name == "ruff" and command.tokens[:2] == ("ruff", "check"))):
                 notices.append(f"{event or '片段'} {command.location}：{name} 失败可能不阻断（{command.warning}）")
         states.append(best)
     return min(states, default=State.UNKNOWN)
 
 
 def missing_gates(root: Path, files: list[str], table: dict[str, list[str]], fallback: bool, directory: str,
-                  notices: list[str] | None = None) -> list[str]:
+                  notices: list[str] | None = None, environments: list[str] | None = None) -> list[str]:
     # 1. 同一触发范围内逐条核对，命令表的测试包装保留 pytest 别名。
     if notices is None:
         notices = []
     findings = []
     labels = {State.MISSING: "缺少", State.DISABLED: "未启用", State.UNKNOWN: "无法确认"}
     for event, commands in _scopes(root.resolve(), files).items():
+        if environments is not None and table.get("测试"):
+            for command in commands:
+                if command.state != State.DISABLED and command.pytest_env and command.pytest_env.value:
+                    environments.append(f"{event or '片段'} {command.location}：PYTEST_ADDOPTS {command.pytest_env.value}")
         for name in ("ruff", "前端 lint", "测试", "rulemason check"):
             expected = table.get(name, [])
             gaps = defaultdict(list)

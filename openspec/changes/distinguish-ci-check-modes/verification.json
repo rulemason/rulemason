@@ -1,0 +1,176 @@
+{
+  "schema": 1,
+  "change": "distinguish-ci-check-modes",
+  "scope": "CI 只查询时提示缺项，缩小范围时提示核实，正常输出格式不影响覆盖。",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "CI 和巡检专项 319 项通过。全量按唯一用例分 8 组，收集的 1602 项通过。其间补充的 4 项随最终 CI 专项 146 项通过。隔离接入项目 7 组覆盖查询、筛选、输出和允许失败，文件快照不变，退出码 0，next.code 保持 fill_project_info。仓库工作流无缺项。发布复核另复现 4 项失败。Ruff 多个位置参数按顺序比较，额外或部分路径被误报缺项。修复后 CI 专项 184 项通过，独立审查六项通过。离线安装包验证 16 组巡检样例通过。"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "首轮发现动态或非法输出格式被视为等价，以及报告重定向误报。两种输出格式写法改用同一份允许列表，识别末尾静态重定向，复审六项通过。"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check . 与 git diff --check 通过。"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate distinguish-ci-check-modes --strict 通过。"
+    }
+  ],
+  "before": {
+    "count": 23,
+    "failures": [
+      {
+        "id": "初测/test_ci_query_is_not_a_check[ruff check . --help]",
+        "reason": "查询误判成已执行",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 和巡检专项 319 项通过。"
+      },
+      {
+        "id": "初测/test_ci_query_is_not_a_check[ruff check . --show-files]",
+        "reason": "查询误判成已执行",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 和巡检专项 319 项通过。"
+      },
+      {
+        "id": "初测/test_ci_query_is_not_a_check[ruff check . --show-settings]",
+        "reason": "查询误判成已执行",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 和巡检专项 319 项通过。"
+      },
+      {
+        "id": "初测/test_ci_query_is_not_a_check[rulemason check --help]",
+        "reason": "查询误判成已执行",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 和巡检专项 319 项通过。"
+      },
+      {
+        "id": "初测/test_ci_query_is_not_a_check[rulemason check -h]",
+        "reason": "查询误判成已执行",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 和巡检专项 319 项通过。"
+      },
+      {
+        "id": "初测/test_ci_unproven_ruff_scope[. --select F401]",
+        "reason": "筛选或配置变化未提示范围不明",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 和巡检专项 319 项通过。"
+      },
+      {
+        "id": "初测/test_ci_unproven_ruff_scope[. --exclude src]",
+        "reason": "筛选或配置变化未提示范围不明",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 和巡检专项 319 项通过。"
+      },
+      {
+        "id": "初测/test_ci_unproven_ruff_scope[. --config other.toml]",
+        "reason": "筛选或配置变化未提示范围不明",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 和巡检专项 319 项通过。"
+      },
+      {
+        "id": "初测/test_ci_unproven_ruff_scope[--ignore F401 .]",
+        "reason": "筛选或配置变化未提示范围不明",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 和巡检专项 319 项通过。"
+      },
+      {
+        "id": "初测/test_ci_unproven_ruff_scope[. --unknown]",
+        "reason": "筛选或配置变化未提示范围不明",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 和巡检专项 319 项通过。"
+      },
+      {
+        "id": "初测/test_ci_unproven_ruff_scope[. --output-format --select F401]",
+        "reason": "筛选或配置变化未提示范围不明",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 和巡检专项 319 项通过。"
+      },
+      {
+        "id": "初测/test_ci_unproven_ruff_scope[. --ignore F401 --exit-zero]",
+        "reason": "筛选或配置变化未提示范围不明",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 和巡检专项 319 项通过。"
+      },
+      {
+        "id": "初测/test_ci_check_output_options[--output-format github .]",
+        "reason": "展示或缓存选项误报缺少",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 和巡检专项 319 项通过。"
+      },
+      {
+        "id": "初测/test_ci_check_output_options[--no-cache .]",
+        "reason": "展示或缓存选项误报缺少",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 和巡检专项 319 项通过。"
+      },
+      {
+        "id": "初测/test_ci_ruff_preserves_explicit_selection",
+        "reason": "规则集合改变未提示无法确认",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 和巡检专项 319 项通过。"
+      },
+      {
+        "id": "审查/test_ci_unverified_output_format[$FORMAT]",
+        "reason": "未知输出格式被当作已覆盖",
+        "rerun": "passed",
+        "evidence": "审查复跑，CI 专项 146 项通过。"
+      },
+      {
+        "id": "审查/test_ci_unverified_output_format[bogus]",
+        "reason": "未知输出格式被当作已覆盖",
+        "rerun": "passed",
+        "evidence": "审查复跑，CI 专项 146 项通过。"
+      },
+      {
+        "id": "审查/test_ci_unverified_output_format[]",
+        "reason": "未知输出格式被当作已覆盖",
+        "rerun": "passed",
+        "evidence": "审查复跑，CI 专项 146 项通过。"
+      },
+      {
+        "id": "审查/test_ci_redirect_reports",
+        "reason": "末尾报告重定向被误判为检查范围变动",
+        "rerun": "passed",
+        "evidence": "审查复跑，CI 专项 146 项通过。"
+      },
+      {
+        "id": "发布复核/test_ruff_multiple_paths[src-src tests-]",
+        "reason": "Ruff 多个位置参数按顺序比较，额外或部分路径被误报缺项",
+        "rerun": "passed",
+        "evidence": "发布复核后 CI 专项 184 项通过。"
+      },
+      {
+        "id": "发布复核/test_ruff_multiple_paths[src tests-tests ./src/-]",
+        "reason": "Ruff 多个位置参数按顺序比较，额外或部分路径被误报缺项",
+        "rerun": "passed",
+        "evidence": "发布复核后 CI 专项 184 项通过。"
+      },
+      {
+        "id": "发布复核/test_ruff_multiple_paths[.-. tests-]",
+        "reason": "Ruff 多个位置参数按顺序比较，额外或部分路径被误报缺项",
+        "rerun": "passed",
+        "evidence": "发布复核后 CI 专项 184 项通过。"
+      },
+      {
+        "id": "发布复核/test_ruff_multiple_paths[src tests-src-\\u65e0\\u6cd5\\u786e\\u8ba4]",
+        "reason": "Ruff 多个位置参数按顺序比较，额外或部分路径被误报缺项",
+        "rerun": "passed",
+        "evidence": "发布复核后 CI 专项 184 项通过。"
+      }
+    ]
+  }
+}

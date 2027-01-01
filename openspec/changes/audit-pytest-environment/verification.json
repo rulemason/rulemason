@@ -1,0 +1,194 @@
+{
+  "schema": 1,
+  "change": "audit-pytest-environment",
+  "scope": "按层级识别 pytest 环境选项，提示缺项与范围不明，报告位置且不输出环境内容。",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "初轮 CI 专项 168 项通过。全量按唯一用例分 8 组，收集的 1628 项通过。其间新增 3 项与既有用例在最终 CI 专项 171 项中通过。隔离项目的 6 组输入分别覆盖继承、只收集、筛选、表达式、展示与清空，未打印原值。文件快照不变，退出码 0，next.code 仍为 fill_project_info。本仓工作流未提示缺项。发布复核另复现 4 项失败。make test 包装命令未提示环境可能影响测试范围。修复后 CI 专项 184 项通过，独立审查六项通过。离线安装包验证 16 组巡检样例通过。"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "第一轮指出显式目标冲突早于环境判定、动态目录遮盖只收集。将环境判定放在入口确认与目标比对之间。复审六项通过。"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check . 与 git diff --check 通过。"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate audit-pytest-environment --strict 通过。"
+    }
+  ],
+  "before": {
+    "count": 26,
+    "failures": [
+      {
+        "id": "初测/test_ci_environment_levels[--collect-only-\\u7f3a\\u5c11-workflow]",
+        "reason": "工作流中的只收集仍满足测试",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 专项 168 项通过。"
+      },
+      {
+        "id": "初测/test_ci_environment_levels[--collect-only-\\u7f3a\\u5c11-job]",
+        "reason": "工作流中的只收集仍满足测试",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 专项 168 项通过。"
+      },
+      {
+        "id": "初测/test_ci_environment_levels[--collect-only-\\u7f3a\\u5c11-step]",
+        "reason": "工作流中的只收集仍满足测试",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 专项 168 项通过。"
+      },
+      {
+        "id": "初测/test_ci_environment_levels[-q --co-\\u7f3a\\u5c11-workflow]",
+        "reason": "只收集别名仍满足测试",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 专项 168 项通过。"
+      },
+      {
+        "id": "初测/test_ci_environment_levels[-q --co-\\u7f3a\\u5c11-job]",
+        "reason": "只收集别名仍满足测试",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 专项 168 项通过。"
+      },
+      {
+        "id": "初测/test_ci_environment_levels[-q --co-\\u7f3a\\u5c11-step]",
+        "reason": "只收集别名仍满足测试",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 专项 168 项通过。"
+      },
+      {
+        "id": "初测/test_ci_environment_levels[-k private_filter-\\u65e0\\u6cd5\\u786e\\u8ba4-workflow]",
+        "reason": "筛选或不确定选项仍满足测试",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 专项 168 项通过。"
+      },
+      {
+        "id": "初测/test_ci_environment_levels[-k private_filter-\\u65e0\\u6cd5\\u786e\\u8ba4-job]",
+        "reason": "筛选或不确定选项仍满足测试",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 专项 168 项通过。"
+      },
+      {
+        "id": "初测/test_ci_environment_levels[-k private_filter-\\u65e0\\u6cd5\\u786e\\u8ba4-step]",
+        "reason": "筛选或不确定选项仍满足测试",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 专项 168 项通过。"
+      },
+      {
+        "id": "初测/test_ci_environment_levels[${{ secrets.HIDDEN_OPTION }}-\\u65e0\\u6cd5\\u786e\\u8ba4-workflow]",
+        "reason": "筛选或不确定选项仍满足测试",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 专项 168 项通过。"
+      },
+      {
+        "id": "初测/test_ci_environment_levels[${{ secrets.HIDDEN_OPTION }}-\\u65e0\\u6cd5\\u786e\\u8ba4-job]",
+        "reason": "筛选或不确定选项仍满足测试",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 专项 168 项通过。"
+      },
+      {
+        "id": "初测/test_ci_environment_levels[${{ secrets.HIDDEN_OPTION }}-\\u65e0\\u6cd5\\u786e\\u8ba4-step]",
+        "reason": "筛选或不确定选项仍满足测试",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 专项 168 项通过。"
+      },
+      {
+        "id": "初测/test_ci_environment_levels[--maxfail=2-\\u65e0\\u6cd5\\u786e\\u8ba4-workflow]",
+        "reason": "筛选或不确定选项仍满足测试",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 专项 168 项通过。"
+      },
+      {
+        "id": "初测/test_ci_environment_levels[--maxfail=2-\\u65e0\\u6cd5\\u786e\\u8ba4-job]",
+        "reason": "筛选或不确定选项仍满足测试",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 专项 168 项通过。"
+      },
+      {
+        "id": "初测/test_ci_environment_levels[--maxfail=2-\\u65e0\\u6cd5\\u786e\\u8ba4-step]",
+        "reason": "筛选或不确定选项仍满足测试",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 专项 168 项通过。"
+      },
+      {
+        "id": "初测/test_ci_environment_override[job]",
+        "reason": "下级筛选覆盖只收集后未提示核实",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 专项 168 项通过。"
+      },
+      {
+        "id": "初测/test_ci_environment_override[step]",
+        "reason": "下级筛选覆盖只收集后未提示核实",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 专项 168 项通过。"
+      },
+      {
+        "id": "初测/test_ci_environment_inline_and_siblings",
+        "reason": "行内清空仍被判作无法确认",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 专项 168 项通过。"
+      },
+      {
+        "id": "初测/test_ci_environment_composite",
+        "reason": "组合动作未继承只收集",
+        "rerun": "passed",
+        "evidence": "初测复跑，CI 专项 168 项通过。"
+      },
+      {
+        "id": "审查/test_ci_environment_can_add_targets[inline]",
+        "reason": "未考虑环境可追加其他目录，误报缺项",
+        "rerun": "passed",
+        "evidence": "审查复跑，CI 专项 171 项通过。"
+      },
+      {
+        "id": "审查/test_ci_environment_can_add_targets[step]",
+        "reason": "未考虑环境可追加其他目录，误报缺项",
+        "rerun": "passed",
+        "evidence": "审查复跑，CI 专项 171 项通过。"
+      },
+      {
+        "id": "审查/test_ci_environment_collection_in_dynamic_directory",
+        "reason": "动态工作目录遮住只收集，误报无法确认",
+        "rerun": "passed",
+        "evidence": "审查复跑，CI 专项 171 项通过。"
+      },
+      {
+        "id": "发布复核/test_make_test_environment[workflow---co-make test-True]",
+        "reason": "make test 包装命令未提示环境可能影响测试范围",
+        "rerun": "passed",
+        "evidence": "发布复核后 CI 专项 184 项通过。"
+      },
+      {
+        "id": "发布复核/test_make_test_environment[job--k only_some-make test-True]",
+        "reason": "make test 包装命令未提示环境可能影响测试范围",
+        "rerun": "passed",
+        "evidence": "发布复核后 CI 专项 184 项通过。"
+      },
+      {
+        "id": "发布复核/test_make_test_environment[step---collect-only-make test-True]",
+        "reason": "make test 包装命令未提示环境可能影响测试范围",
+        "rerun": "passed",
+        "evidence": "发布复核后 CI 专项 184 项通过。"
+      },
+      {
+        "id": "发布复核/test_make_test_environment[step--PYTEST_ADDOPTS=--co make test-True]",
+        "reason": "make test 包装命令未提示环境可能影响测试范围",
+        "rerun": "passed",
+        "evidence": "发布复核后 CI 专项 184 项通过。"
+      }
+    ]
+  }
+}
