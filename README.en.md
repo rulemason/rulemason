@@ -394,6 +394,18 @@ Set skill to the skill directory, base to the fixed starting commit ID and dir t
 
 Only cite a current improvement when usable is true. Check binding for matched, unbound (missing or incomparable) or stale. Use changed and reasons to rerun affected measurements. Tables and delta remain available for historical inspection. Snapshots check file content, modes and records. They cannot prove execution or detect coordinated tampering.
 
+**Optional two-step Ruff capture**
+
+From the repository root, use an absolute path to a trusted native Ruff binary and the full baseline commit ID. Create a separate directory outside the repository (outside). Run the first line before editing and set beforeDir to the returned directory. After editing, run the second line and set pairDir to its returned directory. Verify with the last line.
+
+```sh
+node "$skill/cleanup-report.mjs" capture-ruff --verify-ruff "$ruffBin" "$base" before "$outside" src
+node "$skill/cleanup-report.mjs" capture-ruff --verify-ruff "$ruffBin" "$base" after "$beforeDir" src
+node "$skill/cleanup-report.mjs" stats --verify-ruff "$ruffBin" "$base" src --complexity "$pairDir"
+```
+
+Both calls default to production. Use the same `--with-tests`, `--tests <path>` or `--production <path>` options on both sides. The limit is 10. Empty lists skip scanning and provide no measured zero. Each call creates a new subdirectory. Ignore incomplete directories on failure. Each Ruff subprocess has a 10-second timeout and a 64 MiB buffer. Avoid edits and checkouts during capture. The manual workflow below remains available.
+
 **Optional isolated Ruff verification across commits**
 
 Use a trusted native Ruff executable. Set ruffBin to its absolute path. Use the same version on both sides. List every target in the order recorded in files. Save each command’s stdout and check stderr, exit codes and digests.
@@ -406,6 +418,17 @@ Use a trusted native Ruff executable. Set ruffBin to its absolute path. Use the 
 Insert `--verify-ruff "$ruffBin"` directly after metric-snapshot on both sides and after stats, before the fixed "$base". Capture repeats the version check and both commands with a 10-second timeout each. Keep the targets stable during capture. Isolation ignores project Ruff settings. Verification reads the executable digest, snapshots, raw output and current targets. It never runs commands from evidence.
 
 Capture before at the base commit. The after commit must lie on a history path from the base to current HEAD. Inspect binding.revalidated for the previous and current commits and still check usable. Inspect differences for added, removed, content and mode changes. Remeasure after a commit change for older evidence, mismatched tools or flags, duplication and frontend results. Staging and draft checks remain separate.
+
+**Preview cleanup delivery**
+
+Prepare the external plan, runs, snapshots and final/draft.json as for draft. Set evidence to their directory. The first command requires no metrics. The second checks staged content against the original complexity evidence. Omit `--index` for the working tree. Only isolated Ruff verification needs `--verify-ruff`.
+
+```sh
+node "$skill/cleanup-report.mjs" delivery src "$evidence"
+node "$skill/cleanup-report.mjs" delivery --verify-ruff "$ruffBin" src "$evidence" --complexity "$pairDir" --index
+```
+
+Deliver only when ready is true. Read paired counts in metrics.summary and the tool, threshold and policy in metrics.basis. Production and tests stay separate. Missing groups are unknown. Additions, removals and renames appear in metrics.changes. For stale metrics, target differences or failed final checks, inspect gaps, binding.rerun and metrics.retest. Preview is read-only by default. If the project requires commitlint, add `--commitlint` to either command only after trusting the local tool and project configuration. This runs local code with the complete draft on stdin. A missing, skipped or failed check blocks delivery. Nothing is installed or committed automatically. If tracked files use external Git filters, preview stops before computing differences.
 
 **Verify duplication results**
 
@@ -458,6 +481,8 @@ Checks listed in `required` must pass with evidence. Give a `reason` for `failed
 JSON adds `outcome` (`passed`, `failed`, `incomplete`, `no_changes` for an empty comparison, or `invalid`). Only `passed` exits 0. The `counts` field separates unverified passes and missing required checks, excluding pre-change reruns. The `retry` list includes skipped checks and reruns. Inspect it even on success for optional skips.
 
 For archive inspection, add `review` to both `required` and `checks` with the actual review evidence. Save the redacted **input** as `verification.json` beside the required `verification.md`. Both `tests` and `review` need evidence of passing. Malformed records and `--json` output used as input are flagged. Without this optional file, inspection only checks for mentions of review and tests. Findings leave the exit code and next step unchanged.
+
+For a new capability, write at least 50 characters of prose under `## Purpose` in its delta spec. Placeholders, comments and fenced examples do not count. Existing capabilities need no repeated purpose.
 
 Before moving any change, run `rulemason archive-check --preflight change-a change-b` from the project root with the entire batch. Stop on missing evidence (1) or invalid input (2). This read-only check covers tasks and reports. Markdown alone only shows mentions of tests and review. Keep strict validation after each archive.
 

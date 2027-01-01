@@ -1,13 +1,13 @@
 // 按当前仓库的提交树与最终差异输出清理证据，不写工作区、索引或进度文件。
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { parseArgs } from "node:util";
 
-function runGit(args, allowed = [0]) {
+function runGit(args, allowed = [0], input) {
   const result = spawnSync("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", ...args], {
-    maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_NO_LAZY_FETCH: "1" },
+    input, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_NO_LAZY_FETCH: "1" },
   });
   if (result.error) throw result.error;
   if (!allowed.includes(result.status)) throw new Error(result.stderr.toString().trim() || "Git 取数失败");
@@ -199,10 +199,14 @@ function metricContext(head, ref, scope) {
 }
 
 // 只有显式指定的本机程序能参与采集。证据里的路径和参数绝不用于启动进程。
-function ruffProfile(binary, run, record) {
+function ruffDigest(binary) {
   const stat = lstatSync(binary);
   if (!stat.isFile() || !(stat.mode & 0o111)) throw new InvalidEvidence("请指定可信 Ruff 可执行文件");
-  const sha256 = byteDigest(readFileSync(binary));
+  return byteDigest(readFileSync(binary));
+}
+
+function ruffProfile(binary, run, record) {
+  const sha256 = ruffDigest(binary);
   const args = ["check", "--isolated", "--no-cache"];
   return { sha256, version: run.version, snapshot: digest(record),
     show: [...args, "--show-files", "--"],
@@ -210,23 +214,98 @@ function ruffProfile(binary, run, record) {
       "--output-format", "json", "--"] };
 }
 
+function executeRuff(binary, args, allowed) {
+  const result = spawnSync(binary, args, {
+    maxBuffer: 64 * 1024 * 1024, timeout: 10_000, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "pipe"],
+  });
+  if (result.error || !allowed.includes(result.status) || result.stderr.length) {
+    throw new Error("隔离 Ruff 执行失败或超时");
+  }
+  return result;
+}
+
+function collectRuff(binary, profile, paths) {
+  const version = executeRuff(binary, ["--version"], [0]).stdout.toString().trim().split(/\s+/u)[1];
+  if (!paths.length) return { version, listing: Buffer.alloc(0), raw: Buffer.from("[]"), exit: 0 };
+  const listing = executeRuff(binary, [...profile.show, ...paths], [0]).stdout;
+  const { stdout: raw, status: exit } = executeRuff(binary, [...profile.args, ...paths], [0, 1]);
+  return { version, listing, raw, exit };
+}
+
 function verifyRuff(binary, run, record) {
   if (run.tool !== "ruff" || !record.files.length) throw new Error("隔离重验只用于非空 Ruff 清单");
   const profile = ruffProfile(binary, run, record);
-  function execute(args, exit) {
-    const result = spawnSync(binary, args, {
-      maxBuffer: 64 * 1024 * 1024, timeout: 10_000, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "pipe"],
-    });
-    if (result.error || result.status !== exit || result.stderr.length) throw new Error("隔离 Ruff 执行失败或超时");
-    return result.stdout;
-  }
-  if (execute(["--version"], 0).toString().trim().split(/\s+/u)[1] !== run.version) throw new Error("Ruff 版本不符");
-  const paths = run.files.map(file => join(run.root, file));
-  if (byteDigest(execute([...profile.show, ...paths], 0)) !== run.showSha256
-      || byteDigest(execute([...profile.args, ...paths], run.exit)) !== run.sha256) {
+  const result = collectRuff(binary, profile, run.files.map(file => join(run.root, file)));
+  if (result.version !== run.version) throw new Error("Ruff 版本不符");
+  if (byteDigest(result.listing) !== run.showSha256 || result.exit !== run.exit || byteDigest(result.raw) !== run.sha256) {
     throw new Error("隔离 Ruff 原始输出与记录不同");
   }
   return profile;
+}
+
+function saveCapture(directory, file, bytes) {
+  writeFileSync(join(directory, file), bytes, { flag: "wx", mode: 0o600 });
+}
+
+function baselineSnapshot(binary, context, run) {
+  const { record, changed } = metricState(context, run, "before");
+  if (changed.length) throw new Error("目标清单不符");
+  if (run.files.length) record.isolatedRuff = ruffProfile(binary, run, record);
+  return record;
+}
+
+function copyBaseline(root, directory, binary, context, run, engine) {
+  const { before } = readEvidence(root, "complexity.json");
+  if (before.tool !== "ruff" || before.root !== run.root || before.limit !== run.limit
+      || digest(metricPolicy(before)) !== digest(metricPolicy(run))) throw new Error("改前范围或工具不符");
+  const expected = baselineSnapshot(binary, context, before);
+  if (digest(readEvidence(root, "before.snapshot.json")) !== digest(expected)) throw new Error("改前快照不符");
+  for (const file of ["before.json", "before.txt"]) saveCapture(directory, file, evidenceBytes(root, file));
+  const measured = measurementSide(directory, "before", before, context.scope, engine);
+  if (measured.status === "failed") throw new Error("改前工具失败");
+  saveCapture(directory, "before.snapshot.json", JSON.stringify(expected));
+  return before;
+}
+
+async function captureRuff(head, [ref, side, parent, ...args], binary) {
+  // 1. 固定可信程序、完整提交与显式范围。
+  if (!binary || !["before", "after"].includes(side) || !parent) {
+    throw new Error("用法：capture-ruff --verify-ruff <程序> <基线> <before|after> <外部目录> <路径…>");
+  }
+  const list = { type: "string", multiple: true };
+  const { positionals, values } = parseArgs({ args, allowPositionals: true, options: {
+    "with-tests": { type: "boolean" }, tests: list, production: list,
+  } });
+  const context = metricContext(head, ref, positionals);
+  if (context.base !== ref) throw new Error("需要完整基线提交号");
+  const root = evidenceRoot(parent);
+  const run = { tool: "ruff", root: realpathSync("."), limit: 10, probeMax: 0, files: [],
+    population: values["with-tests"] ? "with-tests" : "production", ...scopeOptions(values) };
+  // 2. 从当前目标生成清单，核对基线及已有证据。
+  const first = metricState(context, run, "after");
+  if (side === "before") metricBaseline(context, run, first);
+  run.files = [...first.entries.keys()].sort();
+  const profile = ruffProfile(binary, run, first.record);
+  const engine = await import("./complexity-report.mjs");
+  const directory = mkdtempSync(join(root, "ruff-"));
+  const meta = { schema: 1 };
+  if (side === "after") meta.before = copyBaseline(root, directory, binary, context, run, engine);
+  // 3. 采集并回读原始输出，核对采集前后的目标。
+  const { version, raw, listing, exit } = collectRuff(binary, profile, run.files.map(file => join(run.root, file)));
+  if (meta.before && meta.before.version !== version) throw new Error("两侧 Ruff 版本不同");
+  Object.assign(run, { version, exit, sha256: byteDigest(raw), showSha256: byteDigest(listing) });
+  saveCapture(directory, side + ".json", raw);
+  saveCapture(directory, side + ".txt", listing);
+  const { status } = measurementSide(directory, side, run, context.scope, engine);
+  const current = metricState(context, run, "after");
+  if (digest(current.record.files) !== digest(first.record.files) || git("rev-parse", "--verify", "HEAD").trim() !== head
+      || ruffDigest(binary) !== profile.sha256) throw new Error("采集期间目标或程序变化");
+  const record = side === "before" ? metricBaseline(context, run, current) : current.record;
+  if (run.files.length) record.isolatedRuff = { ...profile, version, snapshot: digest(record) };
+  // 4. 最后写清单，避免把未完成的目录当作证据包。
+  saveCapture(directory, side + ".snapshot.json", JSON.stringify(record));
+  saveCapture(directory, "complexity.json", JSON.stringify({ ...meta, [side]: run }));
+  return { directory, side, status, files: run.files.length };
 }
 
 function metricBaseline(context, run, current) {
@@ -290,7 +369,8 @@ function inHistory({ base, head }, prior) {
 }
 
 function confirmProfile(binary, run, { isolatedRuff, ...record }, side, reasons) {
-  if (!binary && !isolatedRuff) return false;
+  // 空侧没有执行扫描，只能说明当次清单增删，不能据此跨提交复用。
+  if (!isolatedRuff && (!binary || (run.tool === "ruff" && !record.files.length))) return false;
   try {
     if (binary && run.tool === "ruff" && record.files.length && isolatedRuff
         && digest(ruffProfile(binary, run, record)) === digest(isolatedRuff)) return true;
@@ -693,7 +773,7 @@ function evidenceRoot(directory) {
   const root = realpathSync(directory);
   const repo = realpathSync(".");
   if (lstatSync(directory).isSymbolicLink() || containsDirectory(repo, root) || containsDirectory(root, repo)) {
-    throw new Error("请使用独立的仓库外证据目录");
+    throw new InvalidEvidence("请使用独立的仓库外证据目录");
   }
   return root;
 }
@@ -1370,7 +1450,7 @@ function checkDraftRequest(head, scope, plan, request, width, gaps) {
   }
 }
 
-function draft(head, scope, root, flags) {
+function draft(head, scope, root, flags, checkedMessage) {
   const plan = loadPlan(root);
   const request = readEvidence(root, "final/draft.json");
   const target = flags.includes("--index") ? "index" : "worktree";
@@ -1390,12 +1470,110 @@ function draft(head, scope, root, flags) {
   const expected = request.step === plan.steps ? pairs : [];
   if (JSON.stringify(deferred(message, scope, tree)) !== JSON.stringify(expected)) gaps.push("暂缓记录回读不符");
   if (message.split("\n").some(line => line.length > width)) gaps.push("单行超限，保留原文");
-  checkLint(message, flags.includes("--commitlint"), gaps, binding.valid);
+  if (checkedMessage === undefined) checkLint(message, flags.includes("--commitlint"), gaps, binding.valid);
+  else if (checkedMessage !== message) gaps.push("commitlint 执行期间拟稿已变更，请重新检查");
   if (!binding.valid) {
     gaps.push(...binding.gaps);
     return { ...blocked, message: binding.changed === null ? message : null };
   }
   return { ...blocked, ready: !gaps.length, message };
+}
+
+function deliveryGroups({ usable, productionUsable, measurement, comparison }) {
+  const groups = {};
+  if (!usable) return groups;
+  for (const name of ["production", "tests"]) {
+    if (name === "production" && !productionUsable) continue;
+    // 文件构成变了，只引用同组配对的文件，不能退回整组计数。
+    if (comparison) {
+      if (comparison.paired[name]) groups[name] = comparison.paired[name];
+      continue;
+    }
+    const before = measurement.before.groups?.[name].over;
+    const after = measurement.after.groups?.[name].over;
+    if (Number.isInteger(before) && Number.isInteger(after)) groups[name] = { before, after };
+  }
+  return groups;
+}
+
+function metricSummary(report, targetReady) {
+  const { binding, measurement, comparison, scope } = report;
+  const reasons = [...report.gaps, ...binding.reasons];
+  const groups = targetReady ? deliveryGroups(report) : {};
+  if (!targetReady) reasons.push("交付目标或最终验证未通过，暂不引用读数");
+  if (!Object.keys(groups).length && !reasons.length) reasons.push("没有可引用的同组配对读数");
+  const status = reasons.length ? "unavailable" : "verified";
+  const retest = binding.changed.length ? binding.changed : scope;
+  const { tool, version, limit, policy } = measurement.before;
+  const result = { status, reasons, groups, binding, retest: reasons.length ? retest : [] };
+  if (status === "verified") {
+    result.basis = { tool, version, limit, policy };
+    result.summary = Object.entries(groups).map(([name, counts]) =>
+      (name === "production" ? "生产" : "测试") + "超限 " + counts.before + " → " + counts.after);
+  }
+  if (comparison && !comparison.review.length && targetReady) {
+    const { added, removed, renamed } = comparison;
+    result.changes = { added, removed, renamed };
+  }
+  return result;
+}
+
+async function deliveryMetrics(stats, directory, binary, targetReady) {
+  if (directory === undefined) return { status: "not_requested", groups: {}, reasons: [], retest: [] };
+  try {
+    const report = await metricReport({ ...stats, gaps: [] }, [directory], binary);
+    return metricSummary(report, targetReady);
+  } catch (error) {
+    if (!(error instanceof InvalidEvidence) && !inputError(error)) throw error;
+    const reason = error instanceof InvalidEvidence ? error.message : "复杂度证据缺失或不可读";
+    return { status: "unavailable", groups: {}, reasons: [reason], retest: stats.scope };
+  }
+}
+
+function checkDeliveryFilters() {
+  // 即使禁用外部 diff，Git 也可能在比较工作区时启动 clean 或 process。
+  const keys = runGit(["config", "--null", "--name-only", "--get-regexp", "^filter\\..*\\.(clean|process)$"], [0, 1]);
+  if (keys.status === 1) return;
+  const configured = new Set(keys.stdout.toString().split("\0").map(key => key.slice(7, key.lastIndexOf("."))));
+  const paths = runGit(["ls-files", "-z", "--cached"]).stdout;
+  const attrs = runGit(["check-attr", "-z", "--stdin", "filter"], [0], paths).stdout.toString().split("\0");
+  for (let i = 2; i < attrs.length; i += 3) {
+    if (configured.has(attrs[i])) throw new Error("发现外部 Git 过滤器，无法只读预览，请在无过滤器的隔离副本核验");
+  }
+}
+
+async function delivery(head, args, binary) {
+  // 1. 复用原拟稿和目标绑定，仅按显式请求执行本地检查。
+  const { positionals, values } = parseArgs({ args, allowPositionals: true, options: {
+    index: { type: "boolean" }, commitlint: { type: "boolean" }, complexity: { type: "string" },
+  } });
+  if (positionals.length !== 2 || (binary && !values.complexity)) {
+    throw new Error("用法：delivery <范围> <证据目录> [--index] [--commitlint] [--complexity <指标目录>]");
+  }
+  const [scope, directory] = positionals;
+  checkDeliveryFilters();
+  const flags = values.index ? ["--index"] : [];
+  if (values.commitlint) flags.push("--commitlint");
+  const root = evidenceRoot(directory);
+  let result = draft(head, scope, root, flags);
+  // 本地程序可改变工作区。重新核对交付目标和已检查的原文，不重复启动程序。
+  if (values.commitlint && result.ready) {
+    checkDeliveryFilters();
+    if (git("rev-parse", "--verify", "HEAD").trim() !== head || evidenceRoot(directory) !== root) {
+      throw new Error("commitlint 执行期间提交或证据目录已变化，请重新核验");
+    }
+    result = draft(head, scope, root, flags, result.message);
+  }
+  const { binding, report: { stats, acceptance, counts } } = result;
+  const gaps = new Set([...result.gaps, ...binding.gaps]);
+  if (acceptance.phase !== "final") gaps.add("当前仅为阶段验证，需完成最终验证");
+
+  // 2. 从同一份基线与范围重读指标，独立保留验收缺口。
+  const metrics = await deliveryMetrics(stats, values.complexity, binary, result.ready && !gaps.size);
+  for (const reason of metrics.reasons) gaps.add(reason);
+  const ready = result.ready && !gaps.size;
+  return { ready, message: ready ? result.message : null, base: stats.base, head, scope: stats.scope,
+    target: binding.target, files: stats.counts, counts, acceptance, binding, metrics, gaps: [...gaps] };
 }
 
 function queueOptions(args) {
@@ -1878,7 +2056,7 @@ function pathReport(head, mode, args, binary) {
 }
 
 function ruffOption(mode, args) {
-  if (!["metric-snapshot", "stats"].includes(mode) || args[0] !== "--verify-ruff") return;
+  if (!["capture-ruff", "delivery", "metric-snapshot", "stats"].includes(mode) || args[0] !== "--verify-ruff") return;
   const [, binary] = args.splice(0, 2);
   if (!binary || !isAbsolute(binary)) throw new Error("请指定可信 Ruff 程序的绝对路径");
   if (mode === "stats" && args.indexOf("--complexity") !== args.length - 2) {
@@ -1892,6 +2070,8 @@ async function main([mode, ...args]) {
   const head = git("rev-parse", "--verify", "HEAD").trim();
   if (mode === "duplicates") return duplicates(head, args);
   const binary = ruffOption(mode, args);
+  if (mode === "delivery") return delivery(head, args, binary);
+  if (mode === "capture-ruff") return captureRuff(head, args, binary);
   if (mode === "metric-snapshot") return captureMetric(head, args, binary);
   if (mode === "queue") return queue(head, args);
   if (mode === "evidence" && args.length === 1) return evidence(head, evidenceRoot(args[0]));

@@ -5,7 +5,7 @@ import json
 import os
 import re
 import stat
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from string import Template
@@ -392,6 +392,114 @@ def tasks_finished(text: str) -> bool:
     return bool(boxes) and all(box.strip().lower() == "x" for box in boxes)
 
 
+def _purpose_problem(purpose: str) -> str | None:
+    """返回用途不合格的原因，合格时返回 None。"""
+    if not purpose:
+        return NO_PURPOSE
+    if purpose.upper().startswith(("TBD", "TODO")):
+        return PLACEHOLDER_PURPOSE
+    if len(purpose) < SPEC_PURPOSE_MIN:
+        return SHORT_PURPOSE
+    return None
+
+
+def _visible_delta_line(line: str, comment: bool) -> tuple[str, bool]:
+    """返回未被注释的文字与注释是否跨入下一行，避免拼出不存在的标题。"""
+    start = 0
+    parts = []
+    for mark in re.finditer(r"<!--|--!?>", line):
+        if comment == mark[0].startswith("<"):
+            continue
+        if not comment:
+            parts.append(line[start:mark.start()])
+        start = mark.end()
+        comment = not comment
+    if not comment:
+        parts.append(line[start:])
+    text = (" " if line.startswith("##") else "").join(parts)
+    if text.startswith("##") and not line.startswith("##"):
+        text = " " + text
+    return text, comment
+
+
+def _delta_prose(text: str) -> str:
+    """围栏内不解释注释，注释内不解释围栏。"""
+    lines = []
+    fence = ""
+    comment = False
+    for line in text.split("\n"):
+        if fence:
+            close = line.strip()
+            if close.startswith(fence) and not close.strip(fence[0]):
+                fence = ""
+            continue
+        if not comment and (match := re.match(r"^\s*(`{3,}(?!`)(?=[^`]*$)|~{3,})", line)):
+            fence = match[1]
+            continue
+        visible, comment = _visible_delta_line(line, comment)
+        if visible.strip():
+            lines.append(visible)
+    return "\n".join(lines)
+
+
+def _spec_directory(path: Path) -> bool:
+    """仅目录存在时返回 True，链接和异常类型必须停止。"""
+    try:
+        mode = path.lstat().st_mode
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISDIR(mode):
+        raise ValueError("规格目录无效")
+    return True
+
+
+def _main_spec_exists(spec: Path, capability: Path) -> bool:
+    directory = spec
+    for part in ("specs", *capability.parts):
+        directory = directory / part
+        if not _spec_directory(directory):
+            return False
+    return _regular_record(directory / "spec.md")
+
+
+def _spec_deltas(base: Path) -> Iterator[Path]:
+    """不跟随链接，也不忽略子目录遍历失败。"""
+    if not _spec_directory(base):
+        return
+    pending = [base]
+    while pending:
+        directory = pending.pop()
+        for path in directory.iterdir():
+            mode = path.lstat().st_mode
+            if stat.S_ISDIR(mode) and path.name != "spec.md":
+                pending.append(path)
+                continue
+            if not stat.S_ISREG(mode):
+                raise ValueError("规格路径无效")
+            if path.name == "spec.md":
+                yield path
+
+
+def _new_purpose_gaps(spec: Path, change: Path) -> list[str]:
+    """只读检查新增能力。旧能力的增量不会覆盖主规格用途。"""
+    base = change / "specs"
+    gaps = []
+    for path in _spec_deltas(base):
+        capability = path.parent.relative_to(base)
+        if not capability.as_posix().isprintable():
+            raise ValueError("能力路径无效")
+        raw = path.read_text(encoding="utf-8")
+        if _main_spec_exists(spec, capability):
+            continue
+        text = _delta_prose(raw)
+        if not re.search(r"^##[ \t]+ADDED[ \t]+Requirements\b", text, re.M | re.I):
+            continue
+        match = re.search(r"^##[ \t]+Purpose(?:[ \t]+#+)?[ \t]*$(.*?)(?=^##[ \t]|\Z)", text, re.M | re.S | re.I)
+        if problem := _purpose_problem(match[1].strip() if match else ""):
+            gaps.append(f"{capability.as_posix()} {problem}")
+    return sorted(gaps)
+
+
 def _preflight_change(root: Path, name: str) -> tuple[int, str]:
     """返回单项退出码、可公开的摘要。无效路径或输入交给批量入口报告。"""
     if (not name.isprintable() or name.strip() != name or name.lower() in ("", ".", "..", "archive")
@@ -407,7 +515,7 @@ def _preflight_change(root: Path, name: str) -> tuple[int, str]:
     # 1. 先核对任务和书面汇报，结构化证据不能替代它们。
     tasks = change / "tasks.md"
     report = change / "verification.md"
-    gaps = []
+    gaps = _new_purpose_gaps(spec, change)
     if not _regular_record(tasks) or not tasks_finished(tasks.read_text(encoding="utf-8")):
         gaps.append("任务缺失或未完成")
     text = report.read_text(encoding="utf-8") if _regular_record(report) else ""
@@ -1242,13 +1350,8 @@ def requirement_text(body: str) -> str:
 def spec_problems(text: str) -> list[str]:
     """一份主规格读主规格判路时会「看不见」或不合严格校验的地方，取值见 SPEC_PROBLEMS。"""
     found = []
-    purpose = (_section(text, "Purpose") or "").strip()
-    if not purpose:
-        found.append(NO_PURPOSE)
-    elif purpose.upper().startswith(("TBD", "TODO")):         # openspec archive 给新能力写的占位以 TBD 开头
-        found.append(PLACEHOLDER_PURPOSE)
-    elif len(purpose) < SPEC_PURPOSE_MIN:
-        found.append(SHORT_PURPOSE)
+    if problem := _purpose_problem((_section(text, "Purpose") or "").strip()):
+        found.append(problem)
     if DELTA_HEADING.search(text):
         found.append(DELTA_HEADINGS)
     if _section(text, "Requirements") is None:

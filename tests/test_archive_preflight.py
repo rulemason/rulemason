@@ -116,3 +116,77 @@ def test_link_rejected(capsys, file):
 @pytest.mark.parametrize("name", ["..", "../one", "archive", "/tmp", "a\\b"])
 def test_bad_name(capsys, name):
     assert "invalid" in invoke(capsys, 2, "archive-check", "--preflight", name)
+
+
+def _add_capability(change, body, name="pages/public-site"):
+    path = change / "specs" / name / "spec.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(body + "\n## ADDED Requirements\n\n### Requirement: demo\n", encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize(("body", "reason"), [
+    ("", "缺 Purpose"),
+    ("## Purpose\nTODO " + "例" * 50, "Purpose 是占位"),
+    ("## Purpose\n" + "例" * 49, "不足 50"),
+    ("## Purpose example\n" + "例" * 50, "缺 Purpose"),
+    ("<!--\n## Purpose\n" + "例" * 50 + "\n-->", "缺 Purpose"),
+    ("~~~~md\n~~~\n## Purpose\n" + "例" * 50 + "\n~~~~", "缺 Purpose"),
+    ("## Purpose\n```\n" + "例" * 50 + "\n```", "缺 Purpose"),
+], ids=["missing", "todo", "short", "heading", "comment", "fence", "code-only"])
+def test_preflight_new_purpose(capsys, body, reason):
+    first = prepare("first")
+    second = prepare("second")
+    _add_capability(first, "## Purpose\n" + "例" * 50)
+    path = _add_capability(second, body)
+    before = path.read_bytes()
+    out = invoke(capsys, 1, "archive-check", "--preflight", "first", "second")
+    assert "first：通过" in out and "second" in out and reason in out
+    assert "pages/public-site" in out and "PRIVATE" not in out
+    assert first.exists() and path.read_bytes() == before and not Path("openspec/specs").exists()
+
+
+def test_preflight_purpose_existing_and_new(capsys):
+    old = prepare("old", legacy=True)
+    _add_capability(old, "")
+    _add_capability(Path("openspec"), "## Purpose\n原有说明")
+    new = prepare("new")
+    _add_capability(new, "## Purpose\n" + "例" * 50, "other/public-site")
+    invoke(capsys, 0, "archive-check", "--preflight", "old", "new")
+
+
+@pytest.mark.parametrize("node", ["specs", "specs/pages", "specs/pages/public-site/spec.md", "main"])
+def test_preflight_purpose_link(capsys, node):
+    change = prepare("one")
+    _add_capability(change, "## Purpose\n" + "例" * 50)
+    if node == "main":
+        Path("openspec/specs").symlink_to((change / "specs").resolve(), target_is_directory=True)
+    else:
+        path = change / node
+        target = path.rename("original")
+        path.symlink_to(target.resolve(), target_is_directory=target.is_dir())
+    assert "invalid" in invoke(capsys, 2, "archive-check", "--preflight", "one")
+
+
+@pytest.mark.parametrize(("body", "reason"), [
+    ("## Pur<!--x-->pose\n" + "例" * 50, "缺 Purpose"),
+    ("~~~html\n<!--\n~~~", "缺 Purpose"),
+    ("## Purpose\n" + "例" * 24 + "<!--x-->" + "例" * 25, "不足 50"),
+], ids=["split-heading", "comment-in-code", "hidden-padding"])
+def test_preflight_nested_prose(capsys, body, reason):
+    _add_capability(Path("openspec"), "已有能力")
+    _add_capability(prepare("one"), body, "other/public-site")
+    out = invoke(capsys, 1, "archive-check", "--preflight", "one")
+    assert reason in out and "other/public-site" in out
+
+
+def test_preflight_existing_unreadable(capsys):
+    _add_capability(Path("openspec"), "已有能力")
+    _add_capability(prepare("one"), "").write_bytes(b"\xff")
+    assert "invalid" in invoke(capsys, 2, "archive-check", "--preflight", "one")
+
+
+def test_preflight_comment_as_heading_space(capsys):
+    """OpenSpec 2.0 屏蔽标题间的注释后会沿用该用途。"""
+    _add_capability(prepare("one"), "##<!--x-->Purpose\n" + "例" * 50)
+    invoke(capsys, 0, "archive-check", "--preflight", "one")
