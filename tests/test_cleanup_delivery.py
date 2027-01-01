@@ -112,7 +112,8 @@ def test_composition(repo, packet, binary):
 def commit_note(repo, packet, fields):
     write(repo, "doc.md", "note")
     git(repo, "add", "doc.md")
-    git(repo, "commit", "-qm", "docs")
+    # 只提交文档，把待验证的源码留在工作区。
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "docs")
     packet[1]["outside"] = ["doc.md"]
     fields["head"] = git(repo, "rev-parse", "HEAD").strip()
 
