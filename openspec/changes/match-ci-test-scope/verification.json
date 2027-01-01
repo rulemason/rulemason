@@ -1,0 +1,146 @@
+{
+  "schema": 1,
+  "change": "match-ci-test-scope",
+  "scope": "match-ci-test-scope 本地工作区，改前为首轮失败用例，追加复现见验证走查。",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "全量收集的 1525 项通过。期间补充的 2 项标点测试随专项复跑通过。隔离接入项目运行 check --json，收集、目录和展示三种输入依次报告缺少、无法确认和无缺项，退出码均为 0，next.code 仍为 fill_project_info，文件快照相同。源码库两份工作流巡检无缺项。"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "第一轮复现 6 项失败，行内 PYTEST_ADDOPTS 误作全量、禁止跳过漏报、多目录误报缺少。分别保留环境线索、只按明确标记跳过并对多目标差异提示无法确认。复核无阻断，另复现 2 项逗号后的跳过说明误报，修正分隔符后专项 82 项通过。"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check . 和 git diff --check 通过。"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate match-ci-test-scope --strict 通过。"
+    }
+  ],
+  "before": {
+    "count": 18,
+    "failures": [
+      {
+        "id": "test_ci_test_selection[pnpm test-pytest-缺少]",
+        "reason": "入口、查询或选择范围不符仍被判为已覆盖",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_ci_test_selection[pnpm test-pnpm test --filter app-无法确认]",
+        "reason": "入口、查询或选择范围不符仍被判为已覆盖",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_ci_test_selection[uv run pytest tests/api-uv run pytest tests/unit-缺少]",
+        "reason": "入口、查询或选择范围不符仍被判为已覆盖",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_ci_test_selection[pytest tests/api-pytest tests/api -k smoke-无法确认]",
+        "reason": "入口、查询或选择范围不符仍被判为已覆盖",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_ci_test_selection[pytest-pytest --collect-only-缺少]",
+        "reason": "入口、查询或选择范围不符仍被判为已覆盖",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_ci_test_selection[pytest-uv run pytest --version-缺少]",
+        "reason": "入口、查询或选择范围不符仍被判为已覆盖",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_ci_test_selection[pytest-pytest -q --co-缺少]",
+        "reason": "入口、查询或选择范围不符仍被判为已覆盖",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_ci_test_selection[pytest-pytest -h-缺少]",
+        "reason": "入口、查询或选择范围不符仍被判为已覆盖",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_ci_test_selection[pytest-pytest -k smoke-无法确认]",
+        "reason": "入口、查询或选择范围不符仍被判为已覆盖",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_ci_test_selection[pytest-pytest tests/unit-无法确认]",
+        "reason": "入口、查询或选择范围不符仍被判为已覆盖",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_ci_test_selection[pytest-pytest -m slow-无法确认]",
+        "reason": "入口、查询或选择范围不符仍被判为已覆盖",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_ci_test_selection[pytest-pytest --ignore=tests/api-无法确认]",
+        "reason": "入口、查询或选择范围不符仍被判为已覆盖",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_ci_test_selection[pytest-pytest $ARGS-无法确认]",
+        "reason": "入口、查询或选择范围不符仍被判为已覆盖",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_ci_test_selection[make test-pytest tests/unit-无法确认]",
+        "reason": "入口、查询或选择范围不符仍被判为已覆盖",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_ci_required_note[不允许跳过]",
+        "reason": "禁止跳过的说明使测试命令被忽略",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_ci_required_note[禁止跳过]",
+        "reason": "禁止跳过的说明使测试命令被忽略",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_ci_required_note[不得跳过]",
+        "reason": "禁止跳过的说明使测试命令被忽略",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_ci_required_note[不可跳过]",
+        "reason": "禁止跳过的说明使测试命令被忽略",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      }
+    ]
+  }
+}

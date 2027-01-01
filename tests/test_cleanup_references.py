@@ -87,3 +87,131 @@ def test_ternary_call(tmp_path):
     assert result["hits"]["sameFile"] == [{"path": "src/a.ts", "line": 2}]
     assert result["hits"]["declarations"] == [{"path": "src/a.ts", "line": 1}]
     assert result["suggestion"] == "retain"
+
+
+def test_script_and_local_names(tmp_path):
+    git_init(tmp_path)
+    candidate = "src/pkg/cli.py"
+    write(tmp_path, candidate, "def main(): pass")
+    write(tmp_path, "src/pkg/other.py", "def main(): pass\nmain()\nsys.exit(main())\ncli.main()")
+    write(tmp_path, "loose.py", "main()")
+    write(tmp_path, "consumer.py", "from pkg.cli import main\nmain()")
+    write(tmp_path, "pyproject.toml", '[project.scripts]\napp = "pkg.cli:main"\n'
+          'unrelated = "other.cli:main"\n[tool.demo]\nfoo = "pkg.cli:main"')
+    commit(tmp_path)
+    write(tmp_path, "pyproject.toml", "[tool.demo]")
+    write(tmp_path, "src/pkg/other.py", "main()")
+    result = inspect(tmp_path, "references", candidate, "main")
+    hits = result["hits"]
+    assert hits["entryPoints"] == [{"path": "pyproject.toml", "line": 2}]
+    assert hits["localNames"] == [{"path": "src/pkg/other.py", "line": i} for i in (2, 3)]
+    assert hits["external"] == [{"path": "consumer.py", "line": 2}, {"path": "src/pkg/other.py", "line": 4}]
+    assert {"path": "loose.py", "line": 1} in hits["review"]
+    assert {x["line"] for x in hits["review"] if x["path"] == "pyproject.toml"} == {3, 5}
+
+
+@pytest.mark.parametrize("section", ["project.scripts", "project.gui-scripts"])
+def test_only_public_entry(tmp_path, section):
+    git_init(tmp_path)
+    write(tmp_path, "app/__init__.py", "def start(): pass")
+    write(tmp_path, "pyproject.toml", f"[{section}]\ncli = 'app:start' # public")
+    commit(tmp_path)
+    result = inspect(tmp_path, "references", "app/__init__.py", "start")
+    assert result["hits"]["entryPoints"] == [{"path": "pyproject.toml", "line": 2}]
+    assert result["suggestion"] == "retain"
+
+
+def test_unbound_and_redefined_calls(tmp_path):
+    git_init(tmp_path)
+    write(tmp_path, "source.py", "def run(): pass")
+    write(tmp_path, "other.py", "def run(): pass\nrun()")
+    write(tmp_path, "consumer.py", "def run(): pass\nfrom source import run\nrun()")
+    write(tmp_path, "unrelated.py", "worker.run()")
+    write(tmp_path, "pyproject.toml", 'description = """\n[project.scripts]\napp="source:run"\n"""')
+    commit(tmp_path)
+    result = inspect(tmp_path, "references", "source.py", "run")
+    assert result["suggestion"] == "review"
+    assert result["hits"]["localNames"] == [{"path": "other.py", "line": 2}]
+    assert not result["hits"]["entryPoints"] and not result["hits"]["external"]
+    assert {"path": "consumer.py", "line": 3} in result["hits"]["review"]
+
+
+@pytest.mark.parametrize("extension", ["js", "mjs", "cjs"])
+def test_direct_js_statement(tmp_path, extension):
+    git_init(tmp_path)
+    file = "helper." + extension
+    write(tmp_path, file, "function load() {}\n  load();\nload(plan, request);\n// load();\n"
+          "/*\nload();\n*/\nconst msg = `\nload();\n`;\n'load();';\nobj[fn]();")
+    commit(tmp_path)
+    write(tmp_path, file, "load()")
+    result = inspect(tmp_path, "references", file, "load")
+    assert result["suggestion"] == "retain"
+    assert result["hits"]["sameFile"] == [{"path": file, "line": i} for i in (2, 3)]
+    assert [x["line"] for x in result["hits"]["review"]] == [4, 6, 9, 11]
+
+
+def test_ambiguous_bindings(tmp_path):
+    git_init(tmp_path)
+    write(tmp_path, "source.py", "def run(): pass")
+    write(tmp_path, "consumer.py", "from source import run\nrun=other\nrun()")
+    write(tmp_path, "unrelated.py", "def run(): pass\nrunner.run()")
+    write(tmp_path, "manual.js", "const x = run()")
+    commit(tmp_path)
+    result = inspect(tmp_path, "references", "source.py", "run")
+    assert result["suggestion"] == "review"
+    assert not result["hits"]["localNames"]
+    assert {"path": "consumer.py", "line": 3} in result["hits"]["review"]
+
+
+def test_js_ambiguous_statements(tmp_path):
+    git_init(tmp_path)
+    write(tmp_path, "app.js", "function run() {}\nobj.\n  run();\nconst s = `\nescaped \\`\nrun();\n`;\nrun();")
+    commit(tmp_path)
+    hits = inspect(tmp_path, "references", "app.js", "run")["hits"]
+    assert hits["sameFile"] == [{"path": "app.js", "line": 8}]
+
+
+def test_js_quotes_in_pattern(tmp_path):
+    git_init(tmp_path)
+    write(tmp_path, "main.js", 'const re = /["]/;\nfunction run() {}\nrun();')
+    commit(tmp_path)
+    result = inspect(tmp_path, "references", "main.js", "run")
+    assert result["hits"]["sameFile"] == [{"path": "main.js", "line": 3}]
+
+
+def test_binding_only_uses_whole_names(tmp_path):
+    git_init(tmp_path)
+    write(tmp_path, "source.py", "def run(): pass")
+    write(tmp_path, "consumer.py", "from util import runner\nfrom source import run\nrun()")
+    write(tmp_path, "local.py", "from util import runner\ndef run(): pass\nrun()")
+    commit(tmp_path)
+    hits = inspect(tmp_path, "references", "source.py", "run")["hits"]
+    assert hits["localNames"] == [{"path": "local.py", "line": 3}]
+    assert hits["external"] == [{"path": "consumer.py", "line": 3}]
+
+
+@pytest.mark.parametrize("receiver", ["obj. /*\n*/", "/*\n*/ obj."])
+def test_js_receiver_across_comment(tmp_path, receiver):
+    git_init(tmp_path)
+    write(tmp_path, "main.js", f"function run() {{}}\n{receiver}\n  run();")
+    commit(tmp_path)
+    result = inspect(tmp_path, "references", "main.js", "run")
+    assert result["suggestion"] == "review"
+    assert result["hits"]["review"] == [{"path": "main.js", "line": 4}]
+
+
+def test_script_after_comment(tmp_path):
+    git_init(tmp_path)
+    write(tmp_path, "app.py", "def run(): pass")
+    write(tmp_path, "pyproject.toml", '# """\n[project.scripts]\nstart = "app:run"')
+    commit(tmp_path)
+    hits = inspect(tmp_path, "references", "app.py", "run")["hits"]
+    assert hits["entryPoints"] == [{"path": "pyproject.toml", "line": 3}]
+
+
+def test_js_statement_after_block_comment(tmp_path):
+    git_init(tmp_path)
+    write(tmp_path, "main.js", "function run() {}\n/*\n说明\n*/\nrun();")
+    commit(tmp_path)
+    hits = inspect(tmp_path, "references", "main.js", "run")["hits"]
+    assert hits["sameFile"] == [{"path": "main.js", "line": 5}]

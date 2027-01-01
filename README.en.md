@@ -309,6 +309,10 @@ Exit 0 means the current strict check passed. Exit 1 still means stop, even for 
 <details>
 <summary><strong>CI</strong></summary>
 
+The read-only CI audit compares test commands and their scope. Collection and version queries do not count as test runs. Filtered runs cannot establish full coverage. It recognizes `python -m pytest`, `uv run pytest -rs`, and the existing `make test` alias.
+
+The audit separates events and target branches or tags. Review complex filters manually. A separate notice locates jobs or steps allowing failure, direct `|| true` fallbacks, and Ruff’s `--exit-zero`. Check the actual workflow and branch protection to determine the effect on merging.
+
 Run your project's lint, tests, and `rulemason check` together in GitHub Actions, and mark the job as required before merge. Read the version directly from the `rulemason:` line in `.rulemason.yaml` so you do not have to edit the workflow after `rulemason update`, and CI does not fail just because someone upgraded their own machine. If that recorded version is older and the copy contents match, the exit code is still 0.
 
 ```yaml
@@ -422,6 +426,8 @@ Capture before at the base commit. The after commit must lie on a history path f
 **Review a removal candidate**
 
 Run `node "$skill/cleanup-report.mjs" references src/util.py helper` at the repository root. Supply a relative file and an ASCII identifier (letters, digits and underscores, no leading digit). Repeat `--tests checks` or `--production tests/service` to classify paths. Production takes precedence. Save head and args and repeat after changing commits.
+
+Check entryPoints for matching script entries in the root pyproject.toml. The localNames list separates calls with a local definition in another Python module from external hits. Simple standalone JavaScript calls can appear in sameFile. Treat these as text clues and verify the binding.
 
 Read sameFile and external for production call hints, tests for test references, declarations for definitions and review for other hits. Keep both retain and review items pending human checks. Inspect argument evaluation, exceptions and outside paths before requesting deletion approval.
 

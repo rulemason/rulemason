@@ -5,7 +5,7 @@ import posixpath
 import re
 import shlex
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import IntEnum
 from pathlib import Path
 from typing import Any
@@ -21,16 +21,22 @@ class State(IntEnum):
     PRESENT = 3
 
 
+def _literal(value: str | bool) -> str:
+    text = str(value).strip().lower()
+    if text.startswith("${{") and text.endswith("}}"):
+        return text[3:-2].strip()
+    return text
+
+
 class Step(BaseModel):
     condition: bool | str = Field(True, alias="if")
+    allow_failure: bool | str = Field(False, alias="continue-on-error")
     run: str = ""
     uses: str = ""
     directory: str = Field("", alias="working-directory")
 
     def state(self, parent: State) -> State:
-        value = str(self.condition).lower().strip()
-        if value.startswith("${{") and value.endswith("}}"):
-            value = value[3:-2].strip()
+        value = _literal(self.condition)
         if value == "false":
             return State.DISABLED
         return parent if value == "true" else min(parent, State.UNKNOWN)
@@ -53,6 +59,9 @@ class Command:
     tokens: tuple[str, ...]
     directory: str
     state: State
+    location: str = ""
+    warning: str = ""
+    filtered: bool = False
 
 
 def _load_workflow(root: Path, path: Path) -> Workflow:
@@ -65,27 +74,64 @@ def _load_workflow(root: Path, path: Path) -> Workflow:
     return Workflow.model_validate(data)
 
 
-def _events(flow: Workflow) -> set[str]:
+@dataclass(frozen=True)
+class Scope:
+    event: str
+    target: str = ""
+    uncertain: bool = False
+
+    def includes(self, other: Scope) -> bool:
+        if self.event == "推送" and not self.target and other.event == "发布标签":
+            return True
+        if self.event != other.event or self.uncertain:
+            return False
+        if not self.target:
+            return True
+        # GitHub 的单星号不跨目录。无法确定的过滤条件不参与前缀推断。
+        prefix = self.target.removesuffix("*")
+        return (self.target.endswith("*") and not other.uncertain
+                and other.target.startswith(prefix) and "/" not in other.target[len(prefix):])
+
+    @property
+    def label(self) -> str:
+        return f"{self.event}（{self.target}）" if self.target else self.event
+
+
+def _targets(event: str, filters: dict[str, Any], key: str, file: str) -> list[Scope]:
+    values = filters.get(key, [])
+    # 简单前缀作为一个整体保留，复杂通配及排除条件不能用来补足别的工作流。
+    if (filters.keys() - {"branches", "tags"} or not isinstance(values, list)
+            or any(not isinstance(v, str) or not re.fullmatch(r"[\w./-]+\*?", v) for v in values)):
+        return [Scope(event, file, True)]
+    return [Scope(event, v) for v in values] or [Scope(event)]
+
+
+def _events(flow: Workflow, file: str) -> set[Scope]:
     events = flow.events
+    if not events:
+        return {Scope("")}
     if isinstance(events, str):
         events = [events]
     groups = set()
-    if "pull_request" in events or "pull_request_target" in events:
-        groups.add("PR")
-    if "release" in events:
-        groups.add("发布")
-    if "push" in events:
-        push = events["push"] if isinstance(events, dict) else None
-        filters = set(push) if isinstance(push, dict) else set()
-        if filters & {"tags", "tags-ignore"}:
-            groups.add("发布")
-        if not filters & {"tags", "tags-ignore"} or filters & {"branches", "branches-ignore"}:
-            groups.add("推送")
+    labels = {"pull_request": "PR", "pull_request_target": "PR 目标", "release": "发布", "push": "推送"}
+    for key, label in labels.items():
+        if key not in events:
+            continue
+        value = events[key] if isinstance(events, dict) else None
+        filters = value if isinstance(value, dict) else {}
+        if key == "push" and filters.keys() & {"tags", "tags-ignore"}:
+            groups.update(_targets("发布标签", filters, "tags", file))
+            if not filters.keys() & {"branches", "branches-ignore"}:
+                continue
+        groups.update(_targets(label, filters, "branches", file))
     return groups
 
 
 def _tokens(words: list[str]) -> tuple[str, ...]:
+    pytest_options = False
     while words and re.match(r"^[A-Za-z_]\w*=", words[0]):
+        if words[0].startswith("PYTEST_ADDOPTS="):
+            pytest_options = True
         words = words[1:]
         if not words:
             return (":",)  # 单独赋值也结束一条命令，不能让短路状态延续到下一行。
@@ -98,6 +144,9 @@ def _tokens(words: list[str]) -> tuple[str, ...]:
             words = words[1:]
     if words[:2] in (["python", "-m"], ["python3", "-m"]):
         words = words[2:]
+    if pytest_options and words[:1] == ["pytest"]:
+        # 环境选项可能追加筛选，不执行 shell 展开。
+        return (*words, "$PYTEST_ADDOPTS")
     return tuple(words)
 
 
@@ -178,30 +227,51 @@ def _cd(directory: str, target: str, active: State) -> str:
     return posixpath.normpath(posixpath.join(directory, target))
 
 
+def _failure_reason(words: tuple[str, ...], op: str, following: tuple[str, ...]) -> str:
+    """返回命令明确忽略失败的依据，空串表示未识别。"""
+    reasons = []
+    if op == "||" and following in (("true",), (":",)):
+        reasons.append("|| " + following[0])
+    if words[:2] == ("ruff", "check") and "--exit-zero" in words:
+        reasons.append("--exit-zero")
+    return "、".join(reasons)
+
+
 def _commands(script: str, directory: str, state: State) -> list[Command]:
     # 1. 只解释简单命令链，复杂控制流单列。
     if "<<" in script or '`' in script or re.search(r"(?m)^\s*(if|for|while|case|exit|return)\b", script):
         return [Command((), directory, min(state, State.UNKNOWN))]
     result = []
     active = state
-    for line in script.replace("\\\n", " ").splitlines():
-        for words, op in _segments(line):
-            if op == "substitution":
-                result.append(_invocation(words, directory, min(active, State.UNKNOWN)))
-                continue
-            if not words:
-                continue
-            if words[:1] == ("cd",) and len(words) == 2:
-                directory = _cd(directory, words[1], active)
-            else:
-                result.append(_invocation(words, directory, active))
-            if op == "&&" and words == ("false",):
-                active = State.DISABLED
-            elif op == "||":
-                active = min(state, State.UNKNOWN)
-            elif op != "&&":
-                active = state
+    segments = [part for line in script.replace("\\\n", " ").splitlines()
+                for part in _segments(line) if part[0] or part[1] == "substitution"]
+    for index, (words, op) in enumerate(segments):
+        if op == "substitution":
+            result.append(_invocation(words, directory, min(active, State.UNKNOWN)))
+            continue
+        if words[:1] == ("cd",) and len(words) == 2:
+            directory = _cd(directory, words[1], active)
+        else:
+            following = ()
+            if index + 1 < len(segments) and segments[index + 1][1] != "substitution":
+                following = segments[index + 1][0]
+            warning = _failure_reason(words, op, following)
+            result.append(replace(_invocation(words, directory, active), warning=warning))
+        if op == "&&" and words == ("false",):
+            active = State.DISABLED
+        elif op == "||":
+            active = min(state, State.UNKNOWN)
+        elif op != "&&":
+            active = state
     return result
+
+
+def _allow_reason(step: Step) -> str:
+    """返回允许失败或动态条件的提示，空串表示未开启。"""
+    value = _literal(step.allow_failure)
+    if value == "false":
+        return ""
+    return "continue-on-error" if value == "true" else "continue-on-error 无法确认"
 
 
 def _steps(root: Path, job: Job, parent: State, directory: str, stack: tuple[Path, ...]) -> list[Command]:
@@ -211,14 +281,22 @@ def _steps(root: Path, job: Job, parent: State, directory: str, stack: tuple[Pat
     commands = []
     if job.uses:
         return [Command((), cwd, min(state, State.UNKNOWN))]
-    for step in job.steps:
+    for index, step in enumerate(job.steps, 1):
         active = step.state(state)
         path = posixpath.normpath(step.directory or cwd)
+        location = f"步骤 {index}"
         try:
             if step.uses.startswith("./"):
-                commands.extend(_local_action(root, step.uses, active, stack))
+                location += f" {step.uses}"
+                items = _local_action(root, step.uses, active, stack)
             elif step.run:
-                commands.extend(_commands(step.run, path, active))
+                items = _commands(step.run, path, active)
+            else:
+                continue
+            for item in items:
+                reasons = (item.warning, _allow_reason(step), _allow_reason(job))
+                reason = "、".join(dict.fromkeys(r for r in reasons if r))
+                commands.append(replace(item, warning=reason, location=f"{location} {item.location}".strip()))
         except (OSError, ValueError, RuntimeError, yaml.YAMLError):
             # 单步无法解析不影响同一触发器内其他步骤已提供的证据。
             commands.append(Command((), path, min(active, State.UNKNOWN)))
@@ -240,52 +318,110 @@ def _local_action(root: Path, ref: str, state: State, stack: tuple[Path, ...]) -
 
 
 def _scopes(root: Path, files: list[str]) -> dict[str, list[Command]]:
+    # 1. 只展开已声明的日常事件，保留工作流和任务位置。
     groups = defaultdict(list)
     for file in sorted(files):
         try:
             flow = _load_workflow(root, root / file)
-            jobs = list(flow.jobs.values()) or [flow]
             default = flow.defaults.get("run", {}).get("working-directory", ".")
-            commands = [c for job in jobs for c in _steps(root, job, State.PRESENT, default, ())]
-            for event in sorted(_events(flow)) or [""]:
-                # 无事件的旧步骤片段沿用原显示。仅手动及定时任务不能填补日常缺项。
-                if event or not flow.events:
-                    groups[event].extend(commands)
+            commands = [
+                replace(c, location=f"{file} {name} {c.location}")
+                for name, job in (flow.jobs or {"": flow}).items()
+                for c in _steps(root, job, State.PRESENT, default, ())
+            ]
+            for scope in sorted(_events(flow, file), key=lambda s: s.label):
+                groups[scope].extend(commands)
         except (OSError, ValueError, RuntimeError, yaml.YAMLError):
-            groups[file].append(Command((), ".", State.UNKNOWN))
-    return groups or {"日常": []}
+            groups[Scope(file)].append(Command((), ".", State.UNKNOWN))
+
+    # 2. 同一事件的无限制步骤适用于每个具体目标，反向不能成立。
+    result = {}
+    for scope, commands in groups.items():
+        if scope.uncertain:
+            commands = [replace(c, filtered=True) for c in commands]
+            commands.append(Command((), ".", State.UNKNOWN))
+        if scope.target:
+            commands = commands + [c for other, items in groups.items()
+                                   if other != scope and other.includes(scope) for c in items]
+        result[scope.label] = commands
+    return result or {"日常": []}
 
 
-def _match(actual: Command, expected: Command, pytest_alias: bool, fragment: bool) -> State:
+_INFO_ONLY = {
+    "--collect-only", "--collectonly", "--co", "--version", "-V", "--help", "-h",
+    "--fixtures", "--funcargs", "--fixtures-per-test", "--markers", "--setup-plan",
+}
+
+
+def _pytest_selection(args: tuple[str, ...]) -> tuple[str, ...]:
+    # 仅消去确定不会改变测试选择的展示选项，未知插件参数保留原样。
+    return tuple(arg for arg in args if not re.fullmatch(
+        r"-(?:[qv]+|r[fEsxXwpaAP]+)|--(?:quiet|verbose|disable-warnings|color=(?:yes|no|auto))", arg
+    ))
+
+
+def _test_match(words: tuple[str, ...], target: tuple[str, ...]) -> State:
+    if words[0] != "pytest" or (target[0] != "pytest" and target != ("make", "test")):
+        if words[:len(target)] != target:
+            return State.MISSING
+        return State.PRESENT if words == target else State.UNKNOWN
+
+    # 1. 查询和收集不执行测试。仅 make test 沿用无筛选的 pytest 别名。
+    if _INFO_ONLY.intersection(words[1:]):
+        return State.MISSING
+    actual = _pytest_selection(words[1:])
+    required = () if target == ("make", "test") else _pytest_selection(target[1:])
+    if any("$" in arg for arg in actual):
+        return State.UNKNOWN
+    if actual == required:
+        return State.PRESENT
+    # 2. 明确换了目标目录可报缺项，其余差异不能证明两个范围相同。
+    if len(actual) == len(required) == 1 and not any(
+        arg.startswith("-") for arg in (actual[0], required[0])
+    ):
+        return State.MISSING
+    return State.UNKNOWN
+
+
+def _match(actual: Command, expected: Command, is_test: bool, fragment: bool) -> State:
     words = actual.tokens
     if not words or ((words[0].startswith(("$", "./")) or words[0] in ("make", "bash", "sh", "zsh", "pwsh")) and words != expected.tokens):
         return min(actual.state, State.UNKNOWN)
     target = expected.tokens
     if not target:
         return State.UNKNOWN
-    if words[:1] == ("pytest",) and pytest_alias:
-        target = ("pytest",)
-    if words[:len(target)] != target:
+    if not is_test and words[:len(target)] != target:
         return State.MISSING
     if "$" in actual.directory:
         return min(actual.state, State.UNKNOWN)
     if actual.directory != expected.directory and not (fragment and actual.directory == "."):
         return State.MISSING
-    return actual.state
+    return min(actual.state, _test_match(words, target)) if is_test else actual.state
 
 
-def _command_state(commands: list[Command], cmd: str, pytest_alias: bool, fragment: bool, directory: str) -> State:
+def _command_state(commands: list[Command], cmd: str, name: str, event: str, directory: str,
+                   notices: list[str]) -> State:
     try:
         expected = _commands(cmd, posixpath.normpath(directory), State.PRESENT)
     except ValueError:
         return State.UNKNOWN
-    states = [max((_match(c, part, pytest_alias, fragment) for c in commands), default=State.MISSING)
-              for part in expected]
+    states = []
+    for part in expected:
+        best = State.MISSING
+        for command in commands:
+            state = _match(command, part, name == "测试", not event)
+            best = max(best, min(state, State.UNKNOWN) if command.filtered else state)
+            if command.warning and state == State.PRESENT:
+                notices.append(f"{event or '片段'} {command.location}：{name} 失败可能不阻断（{command.warning}）")
+        states.append(best)
     return min(states, default=State.UNKNOWN)
 
 
-def missing_gates(root: Path, files: list[str], table: dict[str, list[str]], fallback: bool, directory: str) -> list[str]:
+def missing_gates(root: Path, files: list[str], table: dict[str, list[str]], fallback: bool, directory: str,
+                  notices: list[str] | None = None) -> list[str]:
     # 1. 同一触发范围内逐条核对，命令表的测试包装保留 pytest 别名。
+    if notices is None:
+        notices = []
     findings = []
     labels = {State.MISSING: "缺少", State.DISABLED: "未启用", State.UNKNOWN: "无法确认"}
     for event, commands in _scopes(root.resolve(), files).items():
@@ -293,9 +429,8 @@ def missing_gates(root: Path, files: list[str], table: dict[str, list[str]], fal
             expected = table.get(name, [])
             gaps = defaultdict(list)
             for cmd in expected:
-                alias = name == "测试" and (len(expected) == 1 or "pytest" in cmd)
                 cwd = "." if name == "rulemason check" else directory
-                state = _command_state(commands, cmd, alias, not event, cwd)
+                state = _command_state(commands, cmd, name, event, cwd, notices)
                 if state != State.PRESENT:
                     gaps[state].append(cmd)
             # 2. 只列缺口，不把配置当成实际检查结果。

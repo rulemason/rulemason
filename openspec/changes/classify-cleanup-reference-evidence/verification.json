@@ -1,0 +1,80 @@
+{
+  "schema": 1,
+  "change": "classify-cleanup-reference-evidence",
+  "scope": "classify-cleanup-reference-evidence 本地工作区，改前为首轮失败用例，追加复现见验证走查。",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "首次全量 1567 项通过、1 项失败。test_skill_legacy_cleanup_section 发现说明 71 行超出 70 行上限，已并入原段，未改测试和上限，模板 58 项通过。最终全量 1568 项与独立离线评估 33 项通过。Node 语法与 ESLint 复杂度通过。固定提交 397acb6 上，main 外部误归从 2 降至 0，两条移入 localNames，pyproject.toml 第 45 行列入 entryPoints。checkDeliveryFilters 从 0 处同文件线索恢复为 2 处，checkRuns 和 checkDraftRequest 各 1 处，label_len 仍有 1 处生产与 2 处测试引用。35 个候选保留 24 个，25 个实现和 1 个接口未计为调用。Codex 与 Claude 隔离接入项目更新后副本逐字节一致，巡检退出码 0，两份脚本均识别入口。离线构建的本地 wheel 内两份命令行模块及脚本和说明与工作区一致。"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "第一轮复现 4 项失败，子串导入干扰完整标识符、跨行注释前后接收者误归候选、纯注释内引号遮蔽脚本入口。改为预筛标识符、跟踪可见语句并略过配置注释。复审无阻断，另复现 1 项纯块注释后漏报，按最后可见字符保留语句边界后复测通过。"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check . 和 git diff --check 通过。"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate classify-cleanup-reference-evidence --strict 通过。"
+    }
+  ],
+  "before": {
+    "count": 7,
+    "failures": [
+      {
+        "id": "test_script_and_local_names",
+        "reason": "缺少脚本入口和本地同名线索分组",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_only_public_entry[project.scripts]",
+        "reason": "缺少脚本入口和本地同名线索分组",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_only_public_entry[project.gui-scripts]",
+        "reason": "缺少脚本入口和本地同名线索分组",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_unbound_and_redefined_calls",
+        "reason": "未绑定调用导致误报保留",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_direct_js_statement[js]",
+        "reason": "独立调用只列为待核实",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_direct_js_statement[mjs]",
+        "reason": "独立调用只列为待核实",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_direct_js_statement[cjs]",
+        "reason": "独立调用只列为待核实",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      }
+    ]
+  }
+}
