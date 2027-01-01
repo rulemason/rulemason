@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "change": "isolate-cleanup-step-evidence",
+  "scope": "isolate-cleanup-step-evidence 本地工作区",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "uv run pytest 共 1201 项通过，零跳过"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "首轮两类阻断已修复，复核无阻断，旧版兼容建议已复测"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check . 通过"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate isolate-cleanup-step-evidence --strict 通过"
+    }
+  ],
+  "before": {
+    "count": 18,
+    "failures": [
+      { "id": "test_future_only", "reason": "其他步骤的成功被用于本步", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_previous_only", "reason": "其他步骤的成功被用于本步", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_pre_registered_future", "reason": "预登记后续步骤阻塞本步", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_step_plan[None]", "reason": "无效分步清单未被拒绝", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_step_plan[spec1]", "reason": "无效分步清单未被拒绝", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_step_plan[spec2]", "reason": "无效分步清单未被拒绝", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_step_plan[spec3]", "reason": "无效分步清单未被拒绝", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_step_plan[spec4]", "reason": "无效分步清单未被拒绝", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_step_plan[spec5]", "reason": "无效分步清单未被拒绝", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_step_plan[spec6]", "reason": "无效分步清单未被拒绝", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_step_number_over_total", "reason": "计划外步号被接受", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_stage_subset_then_final", "reason": "阶段清单未独立计数", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_step_scope_change_requires_fresh_evidence", "reason": "变更分步清单后证据仍有效", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_latest_step_skipped", "reason": "本步未执行被先前成功掩盖", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_implicit_middle_stage", "reason": "收尾漏查默认步骤", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_prior_snapshot[schema-9]", "reason": "收尾未检查阶段快照版本", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_prior_snapshot[files-value1]", "reason": "收尾未校验阶段文件摘要", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_legacy_final_only", "reason": "旧版只有最终验证的计划被误拦", "rerun": "passed", "evidence": "专项与全量 pytest 通过" }
+    ]
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "change": "bound-ruff-probe-execution",
+  "scope": "bound-ruff-probe-execution 本地工作区",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "uv run pytest 共 1249 项通过，零跳过"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "两轮独立审查，补充输出溢出用例，复审六项通过"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check . 通过"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate bound-ruff-probe-execution --strict 通过"
+    }
+  ],
+  "before": {
+    "count": 4,
+    "failures": [
+      { "id": "test_queue_pipe[hard]", "reason": "停滞没有限时和明确的超时原因", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_queue_pipe[soft]", "reason": "停滞没有限时和明确的超时原因", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_incremental_timeout[version]", "reason": "未限制等待，接受了延迟返回的结果", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_incremental_timeout[hard]", "reason": "未限制等待，接受了延迟返回的结果", "rerun": "passed", "evidence": "专项与全量 pytest 通过" }
+    ]
+  }
+}
