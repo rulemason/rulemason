@@ -297,8 +297,10 @@ async function frontendMetrics() {
     plugins: { trial: { rules: { calls: { create: siblingCalls } } } },
     rules: { "trial/calls": "warn" },
   };
-  function measure(file, source) {
-    const messages = linter.verify(source, [...config, trial], { filename: file, allowInlineConfig: false });
+  function measure(file, source, sourceType) {
+    const rules = [...config, trial];
+    if (sourceType) rules.push({ languageOptions: { sourceType, parserOptions: { ecmaFeatures: { jsx: false } } } });
+    const messages = linter.verify(source, rules, { filename: file, allowInlineConfig: false });
     const error = messages.find(m => m.fatal || !m.ruleId);
     if (error) throw new Error(error.message);
     const functions = eslintRecords(process.cwd(), [{ filePath: path.resolve(file), messages, suppressedMessages: [] }]);
@@ -404,20 +406,70 @@ async function measurePython(file, source) {
   }
 }
 
+// 只解析地址，不请求资源。路径中的 HTML 实体可能改变协议，保留为未测。
+function externalScript(attrs) {
+  const match = /^\s*src\s*=\s*(?:"([^"]+)"|'([^']+)')\s*$/iu.exec(attrs);
+  if (!match) return false;
+  const src = match[1] ?? match[2];
+  if (/[\s\p{Cc}\\]|^[^?]*&|^[?#]/u.test(src)) return false;
+  try {
+    const url = new URL(src, "https://example.invalid/");
+    return url.protocol === "https:" || url.protocol === "http:";
+  } catch (error) {
+    if (error.code === "ERR_INVALID_URL") return false;
+    throw error;
+  }
+}
+
+// 仅接受边界明确的 script 子集，遇到嵌套、动态模板或不认识的属性就留给人工核对。
+function htmlScripts(file, source) {
+  const raw = /<!--[\s\S]*?-->|<(template|textarea|noscript|title|style|xmp|iframe|noembed)\b[^>]*>[\s\S]*?<\/\1\s*>/giu;
+  // 不改写脚本中的字符串。只在检查标签上下文时遮住普通注释和原始文本。
+  const markup = source.replace(raw, part => /<script\b/iu.test(part) ? "<!--" : " ");
+  if (/<!--|<(?:template|textarea|noscript|title|style|xmp|iframe|plaintext|noembed)\b/iu.test(markup)) return null;
+  if (/<%|<\?|\{\{|<[^>]+<script/iu.test(source)) return null;
+  const scripts = [];
+  const parts = source.split(/<script(?=[\s/>]|$)/iu);
+  const ambiguous = /<\/script\b|<[a-z](?:[^<>"']|"[^"]*"|'[^']*')*?[\s/]on\w+\s*=|javascript\s*:/iu;
+  if (ambiguous.test(parts.shift())) return null;
+  for (const part of parts) {
+    const match = /^([^<>]*)>([\s\S]*?)<\/script\s*>([\s\S]*)$/iu.exec(part);
+    if (!match || ambiguous.test(match[3])) return null;
+    const [, attrs, body] = match;
+    if (!body.trim() && externalScript(attrs)) continue;
+    if (!/^\s*(?:type\s*=\s*(?:"(?:module|text\/javascript)"|'(?:module|text\/javascript)'))?\s*$/iu.test(attrs)) return null;
+    if (body.trim()) scripts.push({ file: file + ".js", source: body, sourceType: /module/iu.test(attrs) ? "module" : "script" });
+  }
+  return scripts;
+}
+
+function queueSources(file, source) {
+  if (/\.html$/iu.test(file)) return htmlScripts(file, source);
+  return /\.(?:[cm]?[jt]s|[jt]sx)$/u.test(file) ? [{ file, source }] : null;
+}
+
 // 队列只取当前内容，不把增量审查的变化数当作存量。
 export function queueMeter(frontend) {
   let probe;
   return async file => {
-    const source = workingSource(file);
+    let source;
+    try {
+      source = workingSource(file);
+    } catch {
+      return { reason: "链接或文件不可读", lines: null };
+    }
     if (source === null) return { lines: null, reason: "工作区已删除" };
     const lines = source ? source.split(/\r\n?|\n/u).length - Number(/[\r\n]$/u.test(source)) : 0;
     if (source.includes("\u0000") || source.includes("\ufffd")) return { lines, reason: "无法确认文本编码" };
     if (/\.pyi?$/iu.test(file)) return { lines, ...await measurePython(file, source) };
+    const sources = queueSources(file, source);
+    if (!sources) return { lines, reason: "前端文件需单独核对" };
+    if (!sources.length) return { noInline: true };
     if (!frontend) return { lines, reason: "未启用可信前端探针" };
-    if (!/\.(?:[cm]?[jt]s|[jt]sx)$/u.test(file)) return { lines, reason: "前端文件需单独核对" };
     try {
       probe ??= frontendMetrics();
-      const { functions } = (await probe).measure(file, source);
+      const { measure } = await probe;
+      const functions = sources.flatMap(unit => measure(unit.file, unit.source, unit.sourceType).functions);
       return { lines, over: functions.filter(fn => fn.score > 15).length, softReason: "前端不适用 Ruff 软指标" };
     } catch (error) {
       if (error.code === "MODULE_NOT_FOUND" && error.message.includes("'eslint'")) return { lines, reason: "缺少 ESLint" };

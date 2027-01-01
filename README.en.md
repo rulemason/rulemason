@@ -342,9 +342,35 @@ Record `steps` before taking the first snapshot. For intermediate steps, use `st
 
 To check the order, run `node "<skill directory>/cleanup-report.mjs" queue [modules…]` from a trusted repository root. Pass non-overlapping relative paths or omit them to group by top-level directory or file. Override test detection with `--tests path` or `--production path`. Use `--include-tests` for requested tests. Pass `--low module` only after sampling. At finish, `--after path` excludes the completed scope for this run and ignores low ratings. Path options are repeatable.
 
+Explicit production paths override test paths. Inspect `testData`, `resources`, `configuration` and `unsupported` separately. Review unsupported production languages first and check configuration, templates and extensionless files before finishing. HTML with no script or only simple external references appears in `noInline`. The probe never follows links. Use `--frontend` for simple inline scripts. Ambiguous tags and parse errors remain gaps.
+
 The script reads Git and the working tree. Local Ruff checks Python and respects project exemptions for ARG, ERA, BLE, S110 and T201 counts. Only enable `--frontend` in a trusted environment to load local ESLint for JS and TS variants. See `softGaps` for missing soft metrics. With all else equal, modules with unknown line counts follow those with known counts. Check `gaps`, `uncertain` and production coverage. Review other file types, duplication and samples separately. Missing counts are `null`. A positive partial count sets `lowerBound`. Passing `.` alone is equivalent to omitting modules. For each scope, `coverage` counts scanned files, generated copies, supported files and unsupported files. When the queue returns `next.code` of `review`, use the path and reason to check the scope, history or missing measurements before rerunning. Otherwise use `next.code` to plan cleanup (`cleanup`), review pending paths (`commit`) or finish (`none`). The script never installs tools, commits changes or saves a queue.
 
 Each Ruff call in the cleanup queue and incremental review has a 10-second limit. Timeouts stop the process and flag missing measurements. A soft metric timeout preserves measured complexity.
+
+**Verify duplication results**
+
+From the repository root run `node "<skill directory>/cleanup-report.mjs" duplicates <external evidence directory>`. This offline reader never invokes detectors. Follow cleanup.md and retain each original jscpd-report.json or Pylint JSON stdout as `before.json` or `after.json`. Keep these files private as they may contain source. Save `comparison.json` alongside them. This example has a baseline only.
+
+```json
+{
+  "schema": 1,
+  "before": {
+    "status": "measured", "tool": "jscpd", "version": "5.4.2",
+    "params": {"minLines": 5, "minTokens": 50},
+    "files": ["src/a.py", "src/b.py"], "tests": ["tests"],
+    "context": "default", "complete": true, "exit": 0, "sha256": "<SHA-256>"
+  },
+  "after": {"status": "not_run", "reason": "offline"},
+  "manual": []
+}
+```
+
+Replace the placeholder with the lowercase SHA-256 hex digest of the original bytes. Use the same fields for a measured after run. List the nonempty production inputs as repository-relative paths in files and optional test paths in tests. Confirm full coverage and check for tool errors before setting complete to true. Identify the effective configuration in context. For not_run or failed, supply a reason.
+
+jscpd 5.4.2 requires exit 0. The report sums lines per pair, so overlaps can count twice. For Pylint use `"tool":"pylint","version":"4.1.3","params":{"minSimilarityLines":5}`, Python files only and `--output-format=json`. Exit 8 requires only R0801 findings. Exit 0 requires no findings. The unit is groups.
+
+Check each status and reason even on a successful read. Unverifiable records are incomplete. Only comparable measured results yield a delta (after minus before). Otherwise delta is null. Treat counts as lower bounds and list manual observations separately. Digests bind bytes but cannot prove execution, full input coverage or the declared settings.
 
 <!-- TODO R5: recording of an existing-project baseline. Do not publish problem counts until recorded. -->
 

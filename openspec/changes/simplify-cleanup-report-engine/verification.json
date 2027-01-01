@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "change": "simplify-cleanup-report-engine",
+  "scope": "simplify-cleanup-report-engine 本地工作区",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "uv run pytest 共 1252 项通过，零跳过"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "独立复核已通过，复用最终运行查询并补全流程注释"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check . 通过"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate simplify-cleanup-report-engine --strict 通过"
+    }
+  ],
+  "before": {
+    "count": 1,
+    "failures": [
+      { "id": "test_cleanup_complexity", "reason": "原脚本九处复杂度超过 15，最高 31", "rerun": "passed", "evidence": "专项与全量 pytest 通过" }
+    ]
+  }
+}

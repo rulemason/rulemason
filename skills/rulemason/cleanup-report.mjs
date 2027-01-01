@@ -254,6 +254,8 @@ function evidenceRoot(directory) {
   return root;
 }
 
+class InvalidEvidence extends Error {}
+
 // JSON.parse 默认只留下最后一个同名字段。按对象核对键，防止后写的状态覆盖失败。
 function parseRecord(data) {
   const value = JSON.parse(data);
@@ -263,18 +265,22 @@ function parseRecord(data) {
     else if (token === "}") stack.pop();
     else if (colon) {
       const name = JSON.parse(key);
-      if (stack.at(-1).has(name)) throw new Error("字段重复");
+      if (stack.at(-1).has(name)) throw new InvalidEvidence("字段重复");
       stack.at(-1).add(name);
     }
   }
   return value;
 }
 
-function readEvidence(root, file) {
-  if (!valid(file) || file.includes("\\")) throw new Error("无效证据路径");
+function evidenceBytes(root, file) {
+  if (!valid(file) || file.includes("\\")) throw new InvalidEvidence("无效证据路径");
   const path = join(root, file);
-  if (realpathSync(path) !== path || !lstatSync(path).isFile()) throw new Error("证据需要普通文件");
-  const data = new TextDecoder("utf-8", { fatal: true }).decode(readFileSync(path));
+  if (realpathSync(path) !== path || !lstatSync(path).isFile()) throw new InvalidEvidence("证据需要普通文件");
+  return readFileSync(path);
+}
+
+function readEvidence(root, file) {
+  const data = new TextDecoder("utf-8", { fatal: true }).decode(evidenceBytes(root, file));
   try {
     const row = parseRecord(data);
     if (row?.schema !== 1) throw new Error();
@@ -311,6 +317,18 @@ function checkSteps(plan) {
   }
 }
 
+function checkRuns(plan) {
+  const files = new Set();
+  for (const { file, command } of plan.runs) {
+    if (!cleanLine(file) || !/^(step [1-9]\d*|final)\/[^/\\]+\.json$/u.test(file)
+        || files.has(file) || !cleanLine(command)) throw new Error("运行路径或命令无效、重复");
+    if (!file.startsWith("final/") && (!Number.isSafeInteger(runStep(file)) || runStep(file) > plan.steps)) {
+      throw new Error("运行步骤超出计划");
+    }
+    files.add(file);
+  }
+}
+
 function loadPlan(root) {
   const plan = readEvidence(root, "baseline/plan.json");
   checkIds(plan.required);
@@ -322,15 +340,7 @@ function loadPlan(root) {
       || !Array.isArray(plan.runs) || !plan.runs.length) throw new Error("计划缺少有效起点、范围或清单");
   if (plan.adjustments !== undefined && !Array.isArray(plan.adjustments)) throw new Error("计划调整记录无效");
   checkSteps(plan);
-  const files = new Set();
-  for (const { file, command } of plan.runs) {
-    if (!cleanLine(file) || !/^(step [1-9]\d*|final)\/[^/\\]+\.json$/u.test(file)
-        || files.has(file) || !cleanLine(command)) throw new Error("运行路径或命令无效、重复");
-    if (!file.startsWith("final/") && (!Number.isSafeInteger(runStep(file)) || runStep(file) > plan.steps)) {
-      throw new Error("运行步骤超出计划");
-    }
-    files.add(file);
-  }
+  checkRuns(plan);
   return plan;
 }
 
@@ -386,14 +396,25 @@ function summarizeAcceptance(items, requireFinal, gaps, incomplete) {
   };
 }
 
+function lastFinalRun(sources) {
+  return sources.findLast(row => row.file.startsWith("final/"));
+}
+
 function finalStatus(sources, required) {
   if (!required) return "exempt";
-  const latest = sources.findLast(row => row.file.startsWith("final/"));
+  const latest = lastFinalRun(sources);
   if (!latest) return "missing";
   return latest.verified ? latest.status : "unverified";
 }
 
-// 既往步骤需要当时的有效快照，不要求当时的文件与后续步骤完成后的内容相同。
+// 既往步骤只核对当时的快照，后续步骤可能已修改文件。
+function validPriorRun(rows, snapshots, scope, current, id, step) {
+  const last = rows.findLast(row => runStep(row.file) === step);
+  const snapshot = snapshots.get(last?.file);
+  return last?.status === "passed" && last.verified && snapshotFiles(snapshot, scope).files
+    && recordedPlan(snapshot.plan, last.file) && !planImpact(snapshot.plan, current, [id]).length;
+}
+
 function checkPriorSteps(plan, byId, step, gaps, snapshots) {
   // 旧计划未声明阶段责任时，收尾仍按原有最终清单核对。
   if (step === Infinity && plan.stepRequired === undefined) return;
@@ -409,10 +430,7 @@ function checkPriorSteps(plan, byId, step, gaps, snapshots) {
       return;
     }
     for (const id of plan.stepRequired?.[n] ?? plan.required) {
-      const last = byId.get(id).findLast(row => runStep(row.file) === n);
-      const snapshot = snapshots.get(last?.file);
-      if (last?.status !== "passed" || !last.verified || !snapshotFiles(snapshot, scope).files
-          || !recordedPlan(snapshot.plan, last.file) || planImpact(snapshot.plan, current, [id]).length) {
+      if (!validPriorRun(byId.get(id), snapshots, scope, current, id, n)) {
         gaps.push("第 " + n + " 步缺少有效验证 " + id);
       }
     }
@@ -432,11 +450,7 @@ function stageEvidence(plan, byId, step, gaps) {
   return selected;
 }
 
-function evidence(head, root, plan = loadPlan(root), step = Infinity, target = "worktree") {
-  const requireFinal = step === Infinity;
-  const stats = statistics(head, plan.base, [plan.scope], []);
-  const gaps = [];
-  if (stats.base !== plan.base) throw new Error("起点必须是提交对象全号");
+function readRuns(root, plan, step, gaps) {
   const snapshots = new Map();
   const byId = new Map(plan.required.map(id => [id, []]));
   for (const entry of plan.runs) {
@@ -445,33 +459,48 @@ function evidence(head, root, plan = loadPlan(root), step = Infinity, target = "
       else gaps.push(row.file + " 计划外标识 " + row.id);
     }
   }
+  return { snapshots, byId };
+}
 
-  // 缺证影响计数可信度。已证实的失败仍是一次执行，单独影响结论。
+function reportItem(id, sources, history, required, final, incomplete, gaps) {
+  const actual = sources.filter(row => row.status !== "not_run");
+  const covered = actual.length > 0;
+  const last = sources.at(-1)?.status;
+  if (!final && last === "not_run") gaps.push(id + " 本步最后一次未执行");
+  if (!covered) gaps.push(id + " 未执行或未存档");
+  const missing = sources.filter(row => !row.verified);
+  for (const row of missing) gaps.push(row.file + " " + id + " 依据未存档");
+
+  // 计数只看本步，冲突检查仍须覆盖全部历史。
+  const states = new Set(history.map(row => row.status).filter(status => status !== "not_run"));
+  const status = finalStatus(sources, required);
+  const verified = !missing.length && covered;
+  const accepted = final ? status === "exempt" || status === "passed" : last === "passed";
+  return { id, sources, covered, executions: actual.length, conflict: states.size > 1, verified,
+    finalStatus: status, passed: verified && accepted && !incomplete && states.size === 1 && states.has("passed") };
+}
+
+function evidence(head, root, plan = loadPlan(root), step = Infinity, target = "worktree") {
+  // 1. 从原始提交和运行清单读取事实，先确定统计是否完整。
+  const requireFinal = step === Infinity;
+  const stats = statistics(head, plan.base, [plan.scope], []);
+  const gaps = [];
+  if (stats.base !== plan.base) throw new Error("起点必须是提交对象全号");
+  const { snapshots, byId } = readRuns(root, plan, step, gaps);
   const incomplete = gaps.length > 0;
+
+  // 2. 已证实的失败仍是一次执行，单独影响结论。
   checkPriorSteps(plan, byId, step, gaps, snapshots);
   const selected = stageEvidence(plan, byId, step, gaps);
   const finalIds = new Set(requireFinal ? plan.finalRequired : []);
-  const items = [];
-  for (const [id, sources] of selected) {
-    const actual = sources.filter(row => row.status !== "not_run");
-    const covered = actual.length > 0;
-    if (!requireFinal && sources.at(-1)?.status === "not_run") gaps.push(id + " 本步最后一次未执行");
-    if (!covered) gaps.push(id + " 未执行或未存档");
-    const missing = sources.filter(row => !row.verified);
-    for (const row of missing) gaps.push(row.file + " " + id + " 依据未存档");
-    const states = new Set(byId.get(id).map(row => row.status).filter(status => status !== "not_run"));
-    const status = finalStatus(sources, finalIds.has(id));
-    items.push({ id, sources, covered, executions: actual.length, conflict: states.size > 1,
-      verified: !missing.length && covered,
-      finalStatus: status,
-      passed: covered && (requireFinal || sources.at(-1)?.status === "passed") && !incomplete && states.size === 1 && states.has("passed") && !missing.length
-        && (!requireFinal || status === "exempt" || status === "passed") });
-  }
+  const items = Array.from(selected, ([id, sources]) =>
+    reportItem(id, sources, byId.get(id), finalIds.has(id), requireFinal, incomplete, gaps));
   const counts = Object.fromEntries(groups.map(group => [group, summarizeRuns(group, items, incomplete)]));
   for (const item of items) {
     if (item.conflict) gaps.push(item.id + " 复跑结果冲突");
     else if (item.sources.some(row => row.status === "failed")) gaps.push(item.id + " 失败");
   }
+  // 3. 汇总验收，再独立核对证据适用的计划和文件。
   const acceptance = summarizeAcceptance(items, requireFinal, gaps, incomplete);
   if (!requireFinal) {
     acceptance.step = step;
@@ -549,13 +578,8 @@ function recordedPlan(old, file) {
     && old.digest === planDigest(old) && old.runs.some(row => row?.[0] === file);
 }
 
-function comparePlans(plan, snapshots, current, gaps) {
+function adjustmentReasons(plan, gaps) {
   const reasons = new Map();
-  const changes = new Map();
-  const impacts = new Map();
-  // snapshots 只含已读取的运行，顺序来自 runs。预登记的空位不算实际执行。
-  const positions = new Map([...snapshots.keys()].map((file, index) => [file, index]));
-  const cutoff = new Map();
   for (const entry of plan.adjustments ?? []) {
     if (!cleanLine(entry?.reason) || typeof entry.from !== "string" || !/^[a-f0-9]{64}$/u.test(entry.from) || reasons.has(entry.from)) {
       gaps.push("计划调整缺少有效原摘要、理由或重复");
@@ -563,6 +587,16 @@ function comparePlans(plan, snapshots, current, gaps) {
     }
     reasons.set(entry.from, entry.reason);
   }
+  return reasons;
+}
+
+function comparePlans(plan, snapshots, current, gaps) {
+  const changes = new Map();
+  const impacts = new Map();
+  // snapshots 只含已读取的运行，顺序来自 runs。预登记的空位不算实际执行。
+  const positions = new Map([...snapshots.keys()].map((file, index) => [file, index]));
+  const cutoff = new Map();
+  const reasons = adjustmentReasons(plan, gaps);
   for (const [file, snapshot] of snapshots) {
     const old = snapshot?.plan;
     if (!recordedPlan(old, file)) {
@@ -584,11 +618,7 @@ function comparePlans(plan, snapshots, current, gaps) {
   return { impacts, planChanges: [...changes.values()] };
 }
 
-function collectSnapshot(plan) {
-  const outside = plan.outside === undefined ? [] : plan.outside;
-  if (!Array.isArray(outside) || !outside.every(path => cleanLine(path) && valid(path)
-      && !covers(plan.scope, path))) throw new Error("范围外清单无效");
-  const selected = path => covers(plan.scope, path) || outside.includes(path);
+function snapshotIndex(selected) {
   const index = new Map();
   for (const line of fields("ls-files", "--stage", "-z")) {
     const split = line.indexOf("\t");
@@ -598,6 +628,22 @@ function collectSnapshot(plan) {
     if (stage !== "0" || !["100644", "100755"].includes(mode)) throw new Error("索引含冲突或不支持的类型");
     index.set(path, { path, mode, oid });
   }
+  return index;
+}
+
+function planDependencies(plan, worktree) {
+  const dependencies = plan.dependencies === undefined ? {} : plan.dependencies;
+  if (!dependencies || typeof dependencies !== "object" || Array.isArray(dependencies)) {
+    throw new Error("依赖表无效");
+  }
+  for (const [id, paths] of Object.entries(dependencies)) {
+    if (!plan.required.includes(id) || !Array.isArray(paths) || !paths.length
+        || !paths.every(path => worktree.has(path))) throw new Error("依赖项必须是验证范围内的现有文件");
+  }
+  return dependencies;
+}
+
+function snapshotWorktree(index, selected, outside) {
   const others = fields("ls-files", "--others", "--exclude-standard", "-z").filter(selected);
   const worktree = new Map();
   const algorithm = git("rev-parse", "--show-object-format").trim();
@@ -609,14 +655,17 @@ function collectSnapshot(plan) {
   for (const path of outside) {
     if (!worktree.has(path) && regularFile(path)) throw new Error("范围外文件被忽略或无法核对");
   }
-  const dependencies = plan.dependencies === undefined ? {} : plan.dependencies;
-  if (!dependencies || typeof dependencies !== "object" || Array.isArray(dependencies)) {
-    throw new Error("依赖表无效");
-  }
-  for (const [id, paths] of Object.entries(dependencies)) {
-    if (!plan.required.includes(id) || !Array.isArray(paths) || !paths.length
-        || !paths.every(path => worktree.has(path))) throw new Error("依赖项必须是验证范围内的现有文件");
-  }
+  return worktree;
+}
+
+function collectSnapshot(plan) {
+  const outside = plan.outside === undefined ? [] : plan.outside;
+  if (!Array.isArray(outside) || !outside.every(path => cleanLine(path) && valid(path)
+      && !covers(plan.scope, path))) throw new Error("范围外清单无效");
+  const selected = path => covers(plan.scope, path) || outside.includes(path);
+  const index = snapshotIndex(selected);
+  const worktree = snapshotWorktree(index, selected, outside);
+  const dependencies = planDependencies(plan, worktree);
   const snapshot = { schema: 1, base: plan.base, scope: plan.scope, outside, dependencies,
     plan: planSnapshot(plan), files: [...worktree.values()] };
   // 空文件仅登记添加意图时，索引对象与内容摘要相同，但提交树中没有文件。
@@ -655,6 +704,27 @@ function compareBinding(previous, current) {
   return { changed, structural };
 }
 
+// 部分复跑只更新实际验证的标识。免除最终复跑的项采用最后一次实际执行。
+function bindingSource(item, final) {
+  if (!final) return item.sources.at(-1);
+  if (item.finalStatus === "exempt") return item.sources.findLast(row => row.status !== "not_run");
+  return lastFinalRun(item.sources);
+}
+
+function affectedPaths(result, paths) {
+  if (!result.changed) return [];
+  if (result.structural || !paths) return result.changed;
+  return result.changed.filter(path => paths.includes(path));
+}
+
+function bindingReason(row, planChanged, result, affected) {
+  if (planChanged) return "计划变化或缺少有效计划摘要";
+  if (result.reason) return result.reason;
+  if (affected.length) return "文件变化";
+  if (!row?.verified || row.status !== "passed") return "未有效通过";
+  return null;
+}
+
 function bindingReport(plan, items, snapshots, final, target) {
   const gaps = [];
   const rerun = [];
@@ -669,22 +739,16 @@ function bindingReport(plan, items, snapshots, final, target) {
   const { impacts, planChanges } = comparePlans(plan, snapshots, current.snapshot.plan, gaps);
   const comparisons = new Map();
   for (const item of items) {
-    // 同一最终记录集中的部分复跑只更新该次实际验证的标识。
-    const row = item.sources.findLast(source => {
-      const isFinal = source.file.startsWith("final/");
-      if (!final) return true;
-      return item.finalStatus === "exempt" ? source.status !== "not_run" : isFinal;
-    });
+    const row = bindingSource(item, final);
     const file = row?.file;
     if (!comparisons.has(file)) comparisons.set(file, compareBinding(snapshots.get(file), current));
     const result = comparisons.get(file);
     const planChanged = impacts.get(file)?.includes(item.id);
-    const paths = current.snapshot.dependencies[item.id];
-    const affected = (result.changed || []).filter(path => result.structural || !paths || paths.includes(path));
-    if (planChanged || result.reason || affected.length || !row?.verified || row.status !== "passed") {
+    const affected = affectedPaths(result, current.snapshot.dependencies[item.id]);
+    const reason = bindingReason(row, planChanged, result, affected);
+    if (reason) {
       rerun.push(item.id);
-      const reason = planChanged ? "计划变化或缺少有效计划摘要" : result.reason;
-      gaps.push(item.id + " " + (reason || (affected.length ? "文件变化" : "未有效通过")));
+      gaps.push(item.id + " " + reason);
       for (const path of affected) changed.add(path);
     }
   }
@@ -729,12 +793,7 @@ function checkStage(head, plan, request, gaps) {
   if (titles.includes("refactor(cleanup): " + plan.scope)) gaps.push("已有完成记录，请核实起点");
 }
 
-function draftDeferrals(head, request, paths, files, gaps) {
-  const { scope, resolved } = request;
-  const renamed = new Map(files.filter(row => row.from).map(row => [row.from, row.path]));
-  const prior = history(head, [scope], [...renamed.keys()]);
-  const current = [...paths.tree].filter(path => covers(scope, path));
-  if (!current.length || prior.paths.some(row => row.status === "待确认")) gaps.push("范围为空或历史有疑问");
+function outstandingDeferrals(prior, renamed, request, paths, gaps) {
   const outstanding = new Map();
   for (const row of prior.paths) {
     const reasons = row.records[0]?.reasons || [];
@@ -747,14 +806,11 @@ function draftDeferrals(head, request, paths, files, gaps) {
     if (!paths.tree.has(row.path)) continue;
     if (reasons.length) outstanding.set(row.path, reasons);
   }
-  for (const path of resolved) {
-    if (!outstanding.has(path) || !files.some(file => file.path === path)) gaps.push("解除暂缓缺少对应历史或实改");
-    outstanding.delete(path);
-  }
-  const pairs = [];
-  for (const [path, reasons] of outstanding) {
-    for (const reason of reasons) pairs.push([path, reason]);
-  }
+  return outstanding;
+}
+
+function addDeferrals(request, current, pairs, gaps) {
+  const { scope, resolved } = request;
   for (const pair of request.deferred) {
     if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(cleanLine)
         || !valid(pair[0]) || pair[0] === scope || !covers(scope, pair[0])
@@ -765,6 +821,24 @@ function draftDeferrals(head, request, paths, files, gaps) {
     if (resolved.some(path => covers(pair[0], path))) gaps.push("解除和暂缓相互矛盾");
     if (!pairs.some(([path, reason]) => path === pair[0] && reason === pair[1])) pairs.push(pair);
   }
+}
+
+function draftDeferrals(head, request, paths, files, gaps) {
+  const { scope, resolved } = request;
+  const renamed = new Map(files.filter(row => row.from).map(row => [row.from, row.path]));
+  const prior = history(head, [scope], [...renamed.keys()]);
+  const current = [...paths.tree].filter(path => covers(scope, path));
+  if (!current.length || prior.paths.some(row => row.status === "待确认")) gaps.push("范围为空或历史有疑问");
+  const outstanding = outstandingDeferrals(prior, renamed, request, paths, gaps);
+  for (const path of resolved) {
+    if (!outstanding.has(path) || !files.some(file => file.path === path)) gaps.push("解除暂缓缺少对应历史或实改");
+    outstanding.delete(path);
+  }
+  const pairs = [];
+  for (const [path, reasons] of outstanding) {
+    for (const reason of reasons) pairs.push([path, reason]);
+  }
+  addDeferrals(request, current, pairs, gaps);
   return pairs;
 }
 
@@ -824,6 +898,16 @@ function checkLint(message, enabled, gaps, canRun) {
   else if (result.status !== 0) gaps.push("commitlint 未通过，请按项目配置核对完整原文");
 }
 
+function checkDraftRequest(head, scope, plan, request, width, gaps) {
+  if (!Number.isSafeInteger(width) || width < 1) gaps.push("行宽无效");
+  if (request.scope !== scope || plan.scope !== scope || request.base !== plan.base || request.head !== head) {
+    gaps.push("范围、起点或当前提交不符");
+  }
+  if (!Array.isArray(request.deferred) || !Array.isArray(request.resolved)) {
+    gaps.push("缺少暂缓或解除清单");
+  }
+}
+
 function draft(head, scope, root, flags) {
   const plan = loadPlan(root);
   const request = readEvidence(root, "final/draft.json");
@@ -832,13 +916,7 @@ function draft(head, scope, root, flags) {
   const { binding } = report;
   const gaps = [...report.gaps];
   const width = plan.width ?? 100;
-  if (!Number.isSafeInteger(width) || width < 1) gaps.push("行宽无效");
-  if (request.scope !== scope || plan.scope !== scope || request.base !== plan.base || request.head !== head) {
-    gaps.push("范围、起点或当前提交不符");
-  }
-  if (!Array.isArray(request.deferred) || !Array.isArray(request.resolved)) {
-    gaps.push("缺少暂缓或解除清单");
-  }
+  checkDraftRequest(head, scope, plan, request, width, gaps);
   checkStage(head, plan, request, gaps);
   const paths = pendingPaths(head, plan, gaps);
   const blocked = { ready: false, message: null, outside: paths.outside, gaps, report, binding };
@@ -881,25 +959,38 @@ function testFile(file, options) {
     || /(^|\/)(test_[^/]*|conftest|[^/]+_test)\.pyi?$|\.(?:test|spec)\.[cm]?[jt]sx?$/iu.test(file);
 }
 
-function queueModule(file, coverage) {
+function fileGroup(file, options) {
+  if ([".rulemason", ".agents/skills/rulemason", ".claude/skills/rulemason"].some(dir => covers(dir, file))) {
+    return "copies";
+  }
+  if (/\.(?:pyi?|[cm]?[jt]s|[jt]sx|html|vue|svelte)$/iu.test(file)) return "supported";
+  if (options.production.some(dir => covers(dir, file))) return "unsupported";
+  if (options.tests.some(dir => covers(dir, file))) return "testData";
+  if (testFile(file, options) && /\.(?:jsonl?|ya?ml|csv|tsv|txt|xml|snap|toml)$/iu.test(file)) return "testData";
+  if (/\.(?:md|rst|txt|png|jpe?g|gif|ico|webp|svg|mp4|webm|woff2?|css)$/iu.test(file)) return "resources";
+  if (/\.(?:jsonl?|ya?ml|toml|ini|cfg|tmpl|j2|tpl|template)$/iu.test(file)) return "configuration";
+  return "unsupported";
+}
+
+function queueModule(file, coverage, options, details) {
   const item = coverage.find(entry => covers(entry.path, file));
   item.scanned++;
-  if ([".rulemason", ".agents/skills/rulemason", ".claude/skills/rulemason"].some(dir => covers(dir, file))) {
-    item.copies++;
+  const group = fileGroup(file, options);
+  item[group]++;
+  if (group !== "supported") {
+    details[group]?.push(file);
     return null;
   }
-  if (!/\.(?:pyi?|[cm]?[jt]s|[jt]sx|html|vue|svelte)$/iu.test(file)) {
-    item.unsupported++;
-    return null;
-  }
-  item.supported++;
   const name = item.path === "." ? file.split("/")[0] : item.path;
   if (!validModule(file) || !validModule(name)) throw new Error("队列路径无效");
   return name;
 }
 
 function queueCandidates(records, options) {
-  const coverage = records.scope.map(path => ({ path, scanned: 0, copies: 0, unsupported: 0, supported: 0 }));
+  const details = { unsupported: [], resources: [], configuration: [], testData: [], noInline: [] };
+  const coverage = records.scope.map(path => ({
+    path, scanned: 0, copies: 0, unsupported: 0, supported: 0, resources: 0, configuration: 0, testData: 0,
+  }));
   const modules = new Map();
   const tests = [];
   const completed = [];
@@ -908,7 +999,7 @@ function queueCandidates(records, options) {
   const uncertain = [];
   for (const row of records.paths) {
     const file = row.path;
-    const name = queueModule(file, coverage);
+    const name = queueModule(file, coverage, options, details);
     if (!name) continue;
     const testOnly = !options["include-tests"] && testFile(file, options);
     const finished = options.after.some(dir => covers(dir, file));
@@ -928,23 +1019,24 @@ function queueCandidates(records, options) {
     if (!modules.has(name)) modules.set(name, []);
     modules.get(name).push(file);
   }
-  return { modules, coverage, tests, completed, deferred, excluded, uncertain };
+  return { modules, coverage, ...details, tests, completed, deferred, excluded, uncertain };
 }
 
-async function queueRow(path, files, dirty, measure) {
+async function queueRow(path, candidates, dirty, measure, noInline) {
+  const files = [];
   const pending = dirty.filter(file => covers(path, file));
   const gaps = [];
   const softGaps = [];
   let hard = 0;
   let lines = 0;
   let soft = 0;
-  for (const file of files) {
-    let result;
-    try {
-      result = await measure(file);
-    } catch {
-      result = { reason: "链接或文件不可读", lines: null };
+  for (const file of candidates) {
+    const result = await measure(file);
+    if (result.noInline) {
+      noInline.push(file);
+      continue;
     }
+    files.push(file);
     if (result.reason) gaps.push({ file, reason: result.reason });
     else hard += result.over;
     if (result.soft == null) softGaps.push({ file, reason: result.softReason ?? result.reason });
@@ -964,14 +1056,26 @@ function rankQueue(rows) {
     || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
-function nextModule(first, { coverage, uncertain }) {
-  // 排除明细仍可查。范围或证据存疑时，不能用空队列表示已完成。
-  for (const { path, scanned, supported, unsupported } of coverage) {
+function coverageGap(first, { coverage, unsupported, configuration }, options) {
+  const remaining = file => !options.after.some(dir => covers(dir, file));
+  for (const { path, scanned, supported } of coverage) {
     if (!scanned) return { code: "review", path, reason: "范围无候选，请核对路径" };
-    if (unsupported && (!supported || !first)) {
-      return { code: "review", path, reason: "有未支持的文件，请核对生产范围" };
+    const inScope = file => covers(path, file) && remaining(file);
+    // 混合范围中的无后缀文件保留原推荐顺序，收尾前仍需核实。
+    const unknown = unsupported.find(file => inScope(file) && (!first || !supported
+      || /\.[^/]+$/u.test(file) || options.production.some(dir => covers(dir, file))));
+    if (unknown) return { code: "review", path, reason: unknown + " 未支持，请核对生产范围" };
+    if (!first || !supported) {
+      const config = configuration.find(inScope);
+      if (config) return { code: "review", path, reason: config + " 请核对配置或模板" };
     }
   }
+}
+
+function nextModule(first, details, options) {
+  const gap = coverageGap(first, details, options);
+  if (gap) return gap;
+  const { uncertain } = details;
   const issue = uncertain.find(row => row.candidate);
   if (issue) return { code: "review", path: issue.module, reason: issue.path + " " + issue.status };
   if (!first) return { code: "none" };
@@ -998,18 +1102,225 @@ async function queue(head, args) {
   const pending = [];
   const skipped = [];
   for (const [path, files] of modules) {
-    const row = await queueRow(path, files, dirty, measure);
+    const row = await queueRow(path, files, dirty, measure, excluded.noInline);
+    if (!row.files.length && !row.pending.length) continue;
     if (row.pending.length) pending.push(row);
     else if (!options.after.length && row.over === 0 && options.low.includes(path)) skipped.push(row);
     else clean.push(row);
   }
   const ranked = [...rankQueue(clean), ...rankQueue(pending)];
-  return { head, scope, queue: ranked, ...excluded, skipped, gaps: records.gaps, next: nextModule(ranked[0], excluded) };
+  return { head, scope, queue: ranked, ...excluded, skipped, gaps: records.gaps, next: nextModule(ranked[0], excluded, options) };
+}
+
+// 查重证据只读原始 JSON。运行范围和配置由记录人声明，不执行证据中的内容。
+const detectors = {
+  jscpd: { version: "5.4.2", params: { minLines: 5, minTokens: 50 } },
+  pylint: { version: "4.1.3", params: { minSimilarityLines: 5 } },
+};
+
+function checkDetector({ tool, version, params }) {
+  if (typeof tool !== "string" || !Object.hasOwn(detectors, tool)) throw new InvalidEvidence("查重工具不支持");
+  const fixed = detectors[tool];
+  if (version !== fixed.version) throw new InvalidEvidence("查重工具版本不符");
+  const keys = Object.keys(fixed.params);
+  if (!params || Object.keys(params).length !== keys.length || keys.some(key => params[key] !== fixed.params[key])) {
+    throw new InvalidEvidence("查重参数不符");
+  }
+  return fixed.params;
+}
+
+function reportPath(value) {
+  const file = typeof value === "string" ? value.replace(/^\.\//u, "") : "";
+  if (!validModule(file)) throw new InvalidEvidence("查重路径必须是仓库相对路径");
+  return file;
+}
+
+function productionList({ files, tests = [], tool }) {
+  if (!Array.isArray(files) || !files.length || !Array.isArray(tests)) throw new InvalidEvidence("缺少生产清单或测试范围无效");
+  const options = { production: [], tests: tests.map(reportPath).sort() };
+  const paths = files.map(reportPath).sort();
+  if (new Set(paths).size !== paths.length) throw new InvalidEvidence("清单路径重复");
+  for (const file of paths) {
+    if (testFile(file, options) || fileGroup(file, options) !== "supported") {
+      throw new InvalidEvidence(file + " 属于测试、副本或非支持的生产源码");
+    }
+    if (tool === "pylint" && !file.endsWith(".py")) throw new InvalidEvidence("Pylint 只核对 Python 生产文件");
+  }
+  return { files: paths, tests: options.tests };
+}
+
+// jscpd 可能去掉所有输入共有的目录前缀，不能只用文件名猜测归属。
+function clonePaths(files) {
+  const prefix = files[0].split("/");
+  prefix.pop();
+  while (prefix.length && !files.every(file => covers(prefix.join("/"), file))) prefix.pop();
+  const paths = new Map();
+  for (const file of files) {
+    const short = file.split("/").slice(prefix.length).join("/");
+    for (const name of new Set([file, short])) {
+      if (paths.has(name)) throw new InvalidEvidence("查重路径存在多种解释");
+      paths.set(name, file);
+    }
+  }
+  return paths;
+}
+
+function cloneRange(entry, paths) {
+  const file = paths.get(reportPath(entry?.name));
+  if (!file || !Number.isSafeInteger(entry.start) || entry.start < 1
+      || !Number.isSafeInteger(entry.end) || entry.end - entry.start + 1 < detectors.jscpd.params.minLines) {
+    throw new InvalidEvidence("重复区间或文件不符");
+  }
+  return JSON.stringify([file, entry.start, entry.end]);
+}
+
+function clonePair(pair, paths) {
+  const { firstFile, secondFile, lines, tokens } = pair;
+  const ranges = [cloneRange(firstFile, paths), cloneRange(secondFile, paths)].sort();
+  const { minTokens } = detectors.jscpd.params;
+  if (ranges[0] === ranges[1] || !Number.isSafeInteger(tokens) || tokens < minTokens
+      || lines !== firstFile.end - firstFile.start + 1) {
+    throw new InvalidEvidence("重复对明细与行数或阈值不符");
+  }
+  return JSON.stringify(ranges);
+}
+
+function cloneSummary(rows, summary) {
+  const lines = rows.reduce((sum, row) => sum + row.lines, 0);
+  const tokens = rows.reduce((sum, row) => sum + row.tokens, 0);
+  if (!Number.isSafeInteger(lines) || !Number.isSafeInteger(tokens) || summary?.clones !== rows.length
+      || summary.duplicatedLines !== lines || summary.duplicatedTokens !== tokens) {
+    throw new InvalidEvidence("查重摘要与明细不符");
+  }
+  return { pairs: rows.length, lines };
+}
+
+function pairsByFormat(rows, files, formats) {
+  const paths = clonePaths(files);
+  const seen = new Set();
+  const byFormat = new Map();
+  for (const pair of rows) {
+    if (!cleanLine(pair?.format) || !Object.hasOwn(formats, pair.format)) throw new InvalidEvidence("缺少分格式摘要");
+    const key = clonePair(pair, paths);
+    if (seen.has(key)) throw new InvalidEvidence("重复对重复登记");
+    seen.add(key);
+    if (!byFormat.has(pair.format)) byFormat.set(pair.format, []);
+    byFormat.get(pair.format).push(pair);
+  }
+  return byFormat;
+}
+
+function cloneCounts(report, files) {
+  const { total, formats } = report?.statistics ?? {};
+  if (!Array.isArray(report?.duplicates) || total?.sources !== files.length
+      || !formats || typeof formats !== "object" || Array.isArray(formats)) throw new InvalidEvidence("查重范围或报告不完整");
+  const byFormat = pairsByFormat(report.duplicates, files, formats);
+  let sources = 0;
+  for (const [format, row] of Object.entries(formats)) {
+    cloneSummary(byFormat.get(format) ?? [], row);
+    if (!Number.isSafeInteger(row.sources) || row.sources < 1) throw new InvalidEvidence("分格式来源无效");
+    sources += row.sources;
+  }
+  if (sources !== total.sources) throw new InvalidEvidence("分格式来源不符");
+  return cloneSummary(report.duplicates, total);
+}
+
+function similarRange(value, files) {
+  const match = /^==(.+):\[(\d+):(\d+)\]$/u.exec(value);
+  if (!match) throw new InvalidEvidence("R0801 区间不完整");
+  const [, name, from, to] = match;
+  const suffix = name.replaceAll(".", "/") + ".py";
+  const paths = files.filter(file => file === suffix || file.endsWith("/" + suffix));
+  if (paths.length !== 1 || !Number.isSafeInteger(+to) || +to - +from < detectors.pylint.params.minSimilarityLines) {
+    throw new InvalidEvidence("R0801 模块无法唯一定位或区间无效");
+  }
+  return { key: JSON.stringify([paths[0], +from, +to]), length: +to - +from };
+}
+
+function similarGroup(row, files) {
+  if (row?.["message-id"] !== "R0801" || row.symbol !== "duplicate-code" || row.type !== "refactor"
+      || !files.includes(reportPath(row.path)) || typeof row.message !== "string") {
+    throw new InvalidEvidence("Pylint 只接受清单内的 R0801");
+  }
+  const [title, ...lines] = row.message.split(/\r?\n/u);
+  const count = Number(/^Similar lines in (\d+) files$/u.exec(title)?.[1]);
+  if (!Number.isSafeInteger(count) || count < 2 || lines.slice(count).filter(line => line.trim()).length < detectors.pylint.params.minSimilarityLines) {
+    throw new InvalidEvidence("R0801 组明细不完整");
+  }
+  const entries = lines.slice(0, count).map(value => similarRange(value, files));
+  const body = lines.slice(count);
+  if (body.at(-1) === "") body.pop();
+  if (body.length !== entries[0].length || body.some(line => line.startsWith("=="))) {
+    throw new InvalidEvidence("R0801 区间与正文不符");
+  }
+  const ranges = entries.map(entry => entry.key).sort();
+  if (new Set(ranges).size !== count) throw new InvalidEvidence("R0801 区间重复");
+  return JSON.stringify(ranges);
+}
+
+function groupCounts(report, files, exit) {
+  if (!Array.isArray(report) || exit !== (report.length ? 8 : 0)) throw new InvalidEvidence("Pylint 退出码与明细不符");
+  const groups = new Set(report.map(row => similarGroup(row, files)));
+  if (groups.size !== report.length) throw new InvalidEvidence("R0801 组重复登记");
+  return { groups: groups.size };
+}
+
+function measuredDuplicates(root, side, run) {
+  const params = checkDetector(run);
+  const { tool, version, context, exit } = run;
+  if (run.status !== "measured" || run.complete !== true || !cleanLine(context)) throw new InvalidEvidence("缺少完整运行声明或配置上下文");
+  if (tool === "jscpd" && exit !== 0) throw new InvalidEvidence("jscpd 运行失败");
+  const { files, tests } = productionList(run);
+  const data = evidenceBytes(root, side + ".json");
+  if (createHash("sha256").update(data).digest("hex") !== run.sha256) throw new InvalidEvidence("原始报告摘要不符");
+  const report = parseRecord(new TextDecoder("utf-8", { fatal: true }).decode(data));
+  const counts = tool === "jscpd" ? cloneCounts(report, files) : groupCounts(report, files, exit);
+  return { status: "measured", tool, version, params, context, files, tests, counts, sha256: run.sha256 };
+}
+
+function duplicateSide(root, side, run) {
+  if (["not_run", "failed"].includes(run?.status) && cleanLine(run.reason)) {
+    return { status: run.status, counts: null, reason: run.reason };
+  }
+  try {
+    return measuredDuplicates(root, side, run ?? {});
+  } catch (error) {
+    if (error instanceof InvalidEvidence) return { status: "incomplete", counts: null, reason: error.message };
+    if (error instanceof SyntaxError || error.code === "ERR_ENCODING_INVALID_ENCODED_DATA" || error.syscall) {
+      return { status: "incomplete", counts: null, reason: side + ".json 缺失、不可读或格式不符" };
+    }
+    throw error;
+  }
+}
+
+function duplicates(root) {
+  const { before, after, manual = [] } = readEvidence(root, "comparison.json");
+  if (!Array.isArray(manual) || !manual.every(cleanLine)) throw new InvalidEvidence("人工发现应逐条记录");
+  const left = duplicateSide(root, "before", before);
+  const right = duplicateSide(root, "after", after);
+  const result = { before: left, after: right, lowerBound: true, manual, delta: null };
+  if (!left.counts || !right.counts) return { ...result, reason: "缺少同口径实测值" };
+  for (const key of ["tool", "version", "params", "context", "files", "tests"]) {
+    if (JSON.stringify(left[key]) !== JSON.stringify(right[key])) return { ...result, reason: key + " 不一致" };
+  }
+  result.delta = Object.fromEntries(Object.keys(left.counts).map(key => [key, right.counts[key] - left.counts[key]]));
+  return result;
+}
+
+function pathReport(head, mode, args) {
+  const ref = mode === "stats" ? args.shift() : null;
+  const marker = args.indexOf("--complexity");
+  const metrics = marker < 0 ? [] : args.splice(marker).slice(1);
+  if (!args.length || !args.every(path => path === "." || valid(path))) throw new Error("需要仓库相对路径");
+  if (mode === "history" && marker < 0) return history(head, args);
+  if (mode === "stats" && ref) return statistics(head, ref, args, metrics);
+  throw new Error("用法：queue [模块…]、duplicates <证据目录>、snapshot <证据目录>、draft <范围> <证据目录> [--index] [--commitlint]、evidence <证据目录>、history <路径...> 或 stats <基线提交> <路径...> [--complexity <已有报告参数>]");
 }
 
 async function main([mode, ...args]) {
   if (git("rev-parse", "--show-prefix") !== "\n") throw new Error("请在仓库根运行");
   const head = git("rev-parse", "--verify", "HEAD").trim();
+  if (mode === "duplicates" && args.length === 1) return duplicates(evidenceRoot(args[0]));
   if (mode === "queue") return queue(head, args);
   if (mode === "evidence" && args.length === 1) return evidence(head, evidenceRoot(args[0]));
   if (mode === "snapshot" && args.length === 1) {
@@ -1022,13 +1333,7 @@ async function main([mode, ...args]) {
     if (!flags.every(flag => ["--index", "--commitlint"].includes(flag))) throw new Error("未知拟稿选项");
     return draft(head, args[0], evidenceRoot(args[1]), flags);
   }
-  const ref = mode === "stats" ? args.shift() : null;
-  const marker = args.indexOf("--complexity");
-  const metrics = marker < 0 ? [] : args.splice(marker).slice(1);
-  if (!args.length || !args.every(path => path === "." || valid(path))) throw new Error("需要仓库相对路径");
-  if (mode === "history" && marker < 0) return history(head, args);
-  if (mode === "stats" && ref) return statistics(head, ref, args, metrics);
-  throw new Error("用法：queue [模块…]、snapshot <证据目录>、draft <范围> <证据目录> [--index] [--commitlint]、evidence <证据目录>、history <路径...> 或 stats <基线提交> <路径...> [--complexity <已有报告参数>]");
+  return pathReport(head, mode, args);
 }
 
 try {
