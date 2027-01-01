@@ -413,3 +413,132 @@ def test_pytest_parametrized_scope(tmp_path, required, run, label):
     source = workflow(f"- run: pytest test_shop.py::{run}\n- run: rulemason check")
     result = inspect_ci(tmp_path, source, f"| 测试 | `{command}` |")
     assert result == ([f"PR：{label}测试（命令表：{command}）"] if label else [])
+
+
+@pytest.mark.parametrize("run", [
+    "ruff check . --help", "ruff check . --show-files", "ruff check . --show-settings",
+    "ruff check -h .", "rulemason check --help", "rulemason check -h",
+])
+def test_ci_query_is_not_a_check(tmp_path, run):
+    ruff = run.startswith("ruff")
+    steps = f"- run: {run}\n- run: pytest\n- run: " + ("rulemason check" if ruff else "ruff check .")
+    expected = "ruff（命令表：uv run ruff check .）" if ruff else "rulemason check"
+    assert inspect_ci(tmp_path, workflow(steps)) == ["PR：缺少 " + expected]
+
+
+@pytest.mark.parametrize("options", [
+    ". --select F401", ". --exclude src", ". --config other.toml", "--ignore F401 .",
+    ". --unknown", ". --output-format --select F401", ". --ignore F401 --exit-zero",
+])
+def test_ci_unproven_ruff_scope(tmp_path, options):
+    steps = f"- run: ruff check {options}\n- run: pytest\n- run: rulemason check"
+    assert inspect_ci(tmp_path, workflow(steps)) == ["PR：无法确认 ruff（命令表：uv run ruff check .）"]
+    assert not inspect_ci(tmp_path, workflow(steps + "\n- run: ruff check ."))
+    if "--exit-zero" in options:
+        notices = []
+        ci_missing_gates(tmp_path, [".github/workflows/test.yml"], notices=notices)
+        assert len(notices) == 1 and "--exit-zero" in notices[0]
+
+
+@pytest.mark.parametrize("options", [
+    ". --output-format=github", "--output-format github .", ". --statistics",
+    "--no-cache .", ". --exit-zero",
+])
+def test_ci_check_output_options(tmp_path, options):
+    steps = f"- run: ruff check {options}\n- run: pytest\n- run: rulemason check --json"
+    assert not inspect_ci(tmp_path, workflow(steps))
+
+
+def test_ci_ruff_preserves_explicit_selection(tmp_path):
+    table = "| ruff | `ruff check src --select E` |"
+    steps = "- run: ruff check src --select E --output-format=json\n- run: rulemason check"
+    assert not inspect_ci(tmp_path, workflow(steps), table)
+    assert inspect_ci(tmp_path, workflow(steps.replace("select E", "select F")), table) == [
+        "PR：无法确认 ruff（命令表：ruff check src --select E）"
+    ]
+
+
+@pytest.mark.parametrize("fmt", ["$FORMAT", "bogus", ""])
+def test_ci_unverified_output_format(tmp_path, fmt):
+    source = workflow(f"- run: ruff check . --output-format={fmt} && pytest && rulemason check")
+    assert inspect_ci(tmp_path, source) == ["PR：无法确认 ruff（命令表：uv run ruff check .）"]
+
+
+def test_ci_redirect_reports(tmp_path):
+    source = workflow("- run: ruff check . --output-format=json > ruff.json\n"
+                      "- run: rulemason check --json > report.json\n- run: pytest")
+    assert not inspect_ci(tmp_path, source)
+
+
+def pytest_environment(level, value, run="pytest"):
+    setting = f"env: {{PYTEST_ADDOPTS: '{value}'}}\n"
+    step = "  " + setting if level == "step" else ""
+    job = "    " + setting if level == "job" else ""
+    source = workflow(f"- run: {run}\n{step}- run: ruff check . && rulemason check", condition=job)
+    return setting + source if level == "workflow" else source
+
+
+@pytest.mark.parametrize("level", ["workflow", "job", "step"])
+@pytest.mark.parametrize("value,label", [
+    ("--collect-only", "缺少"), ("-q --co", "缺少"), ("-k private_filter", "无法确认"),
+    ("${{ secrets.HIDDEN_OPTION }}", "无法确认"), ("--maxfail=2", "无法确认"), ("-q -rs", ""),
+])
+def test_ci_environment_levels(tmp_path, level, value, label):
+    result = inspect_ci(tmp_path, pytest_environment(level, value, "uv run python -m pytest"))
+    assert result == ([f"PR：{label}测试（命令表：uv run pytest）"] if label else [])
+    report, _ = check.collect(tmp_path)
+    notices = dict(report.findings).get("CI 测试环境", [])
+    assert "private_filter" not in str(report) and "HIDDEN_OPTION" not in str(report)
+    if label:
+        assert len(notices) == 1
+        assert all(word in notices[0] for word in ("PR", "test.yml", "test 步骤 1", "PYTEST_ADDOPTS"))
+    else:
+        assert not notices
+
+
+@pytest.mark.parametrize("level", ["job", "step"])
+def test_ci_environment_override(tmp_path, level):
+    inherited = "env: {PYTEST_ADDOPTS: '--collect-only'}\n"
+    assert not inspect_ci(tmp_path, inherited + pytest_environment(level, ""))
+    assert not inspect_ci(tmp_path, inherited + pytest_environment(level, "-q"))
+    source = inherited + pytest_environment(level, "-m slow")
+    assert inspect_ci(tmp_path, source) == ["PR：无法确认测试（命令表：uv run pytest）"]
+
+
+def test_ci_environment_inline_and_siblings(tmp_path):
+    assert not inspect_ci(tmp_path, pytest_environment("job", "--co", "PYTEST_ADDOPTS='' pytest"))
+    source = pytest_environment("job", "--co", "PYTEST_ADDOPTS='-m smoke' pytest")
+    assert inspect_ci(tmp_path, source) == ["PR：无法确认测试（命令表：uv run pytest）"]
+    source = pytest_environment("step", "--co") + "      - run: pytest\n"
+    assert not inspect_ci(tmp_path, source)
+    source = pytest_environment("job", "--co") + "  next:\n    steps:\n      - run: pytest\n"
+    assert not inspect_ci(tmp_path, source)
+
+
+def test_ci_environment_composite(tmp_path):
+    action = tmp_path / "local"
+    action.mkdir()
+    config = action / "action.yml"
+    config.write_text("runs: {using: composite, steps: [{run: pytest}]}", encoding="utf-8")
+    source = pytest_environment("step", "--co").replace("run: pytest", "uses: ./local")
+    assert inspect_ci(tmp_path, source) == ["PR：缺少测试（命令表：uv run pytest）"]
+    report, _ = check.collect(tmp_path)
+    assert "./local 步骤 1" in dict(report.findings)["CI 测试环境"][0]
+    config.write_text("runs: {using: composite, steps: [{run: pytest, env: {PYTEST_ADDOPTS: ''}}]}", encoding="utf-8")
+    assert not inspect_ci(tmp_path, source)
+
+
+@pytest.mark.parametrize("level", ["inline", "step"])
+def test_ci_environment_can_add_targets(tmp_path, level):
+    source = pytest_environment("step", "tests/api", "pytest tests/unit")
+    if level == "inline":
+        source = workflow("- run: PYTEST_ADDOPTS=tests/api pytest tests/unit\n- run: rulemason check")
+    assert inspect_ci(tmp_path, source, "| 测试 | `pytest tests/api` |") == [
+        "PR：无法确认测试（命令表：pytest tests/api）"
+    ]
+
+
+def test_ci_environment_collection_in_dynamic_directory(tmp_path):
+    step = "run: pytest\n        working-directory: ${{ matrix.dir }}"
+    source = pytest_environment("step", "--co").replace("run: pytest", step)
+    assert inspect_ci(tmp_path, source) == ["PR：缺少测试（命令表：uv run pytest）"]

@@ -1,0 +1,134 @@
+{
+  "schema": 1,
+  "change": "evaluate-verification-rounds",
+  "scope": "按独立轮次声明核对失败次数、用例、首因和复跑归属，重复或错配时列出缺口。",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "默认测试按唯一用例分 8 组，1631 项全部通过。另跑 evaluations 的 49 项通过，其中本试验 16 项。第 47、48 批 4 轮分别复跑 15、4、19、3 项，合计 41 个不同用例通过，核对无缺口。交换前两轮归属后 19 项均提示错配。历史 27 份结构化记录仍通过。离线构建并安装，源码包和 wheel 都没有包含试验模块，安装后前两批 13 组场景通过。"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "独立审查六项通过，无阻断。复核独立计划、同轮去重、跨轮复用、错配与缺证反例。"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check . 与 git diff --check 通过。"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate evaluate-verification-rounds --strict 通过。"
+    }
+  ],
+  "before": {
+    "count": 16,
+    "failures": [
+      {
+        "id": "初测/test_repeat_across_rounds",
+        "reason": "试验模块 verification_rounds 尚未建立，导入失败",
+        "rerun": "passed",
+        "evidence": "初测复跑，离线试验 16 项通过。"
+      },
+      {
+        "id": "初测/test_distinct_cases_in_shared_run",
+        "reason": "试验模块 verification_rounds 尚未建立，导入失败",
+        "rerun": "passed",
+        "evidence": "初测复跑，离线试验 16 项通过。"
+      },
+      {
+        "id": "初测/test_wrong_run_for_same_case",
+        "reason": "试验模块 verification_rounds 尚未建立，导入失败",
+        "rerun": "passed",
+        "evidence": "初测复跑，离线试验 16 项通过。"
+      },
+      {
+        "id": "初测/test_rerun_status[run0-\\u590d\\u8dd1\\u5931\\u8d25]",
+        "reason": "试验模块 verification_rounds 尚未建立，导入失败",
+        "rerun": "passed",
+        "evidence": "初测复跑，离线试验 16 项通过。"
+      },
+      {
+        "id": "初测/test_rerun_status[run1-\\u7f3a\\u5c11\\u7528\\u4f8b\\u7ed3\\u679c]",
+        "reason": "试验模块 verification_rounds 尚未建立，导入失败",
+        "rerun": "passed",
+        "evidence": "初测复跑，离线试验 16 项通过。"
+      },
+      {
+        "id": "初测/test_rerun_status[run2-\\u590d\\u8dd1\\u672a\\u6267\\u884c]",
+        "reason": "试验模块 verification_rounds 尚未建立，导入失败",
+        "rerun": "passed",
+        "evidence": "初测复跑，离线试验 16 项通过。"
+      },
+      {
+        "id": "初测/test_duplicate_does_not_fill_count",
+        "reason": "试验模块 verification_rounds 尚未建立，导入失败",
+        "rerun": "passed",
+        "evidence": "初测复跑，离线试验 16 项通过。"
+      },
+      {
+        "id": "初测/test_missing_round_and_missing_proof",
+        "reason": "试验模块 verification_rounds 尚未建立，导入失败",
+        "rerun": "passed",
+        "evidence": "初测复跑，离线试验 16 项通过。"
+      },
+      {
+        "id": "初测/test_duplicate_ids[plan]",
+        "reason": "试验模块 verification_rounds 尚未建立，导入失败",
+        "rerun": "passed",
+        "evidence": "初测复跑，离线试验 16 项通过。"
+      },
+      {
+        "id": "初测/test_duplicate_ids[rounds]",
+        "reason": "试验模块 verification_rounds 尚未建立，导入失败",
+        "rerun": "passed",
+        "evidence": "初测复跑，离线试验 16 项通过。"
+      },
+      {
+        "id": "初测/test_duplicate_ids[runs]",
+        "reason": "试验模块 verification_rounds 尚未建立，导入失败",
+        "rerun": "passed",
+        "evidence": "初测复跑，离线试验 16 项通过。"
+      },
+      {
+        "id": "初测/test_zero_must_be_declared",
+        "reason": "试验模块 verification_rounds 尚未建立，导入失败",
+        "rerun": "passed",
+        "evidence": "初测复跑，离线试验 16 项通过。"
+      },
+      {
+        "id": "初测/test_no_plan",
+        "reason": "试验模块 verification_rounds 尚未建立，导入失败",
+        "rerun": "passed",
+        "evidence": "初测复跑，离线试验 16 项通过。"
+      },
+      {
+        "id": "初测/test_invalid_count[True]",
+        "reason": "试验模块 verification_rounds 尚未建立，导入失败",
+        "rerun": "passed",
+        "evidence": "初测复跑，离线试验 16 项通过。"
+      },
+      {
+        "id": "初测/test_invalid_count[-1]",
+        "reason": "试验模块 verification_rounds 尚未建立，导入失败",
+        "rerun": "passed",
+        "evidence": "初测复跑，离线试验 16 项通过。"
+      },
+      {
+        "id": "初测/test_invalid_count[1]",
+        "reason": "试验模块 verification_rounds 尚未建立，导入失败",
+        "rerun": "passed",
+        "evidence": "初测复跑，离线试验 16 项通过。"
+      }
+    ]
+  }
+}

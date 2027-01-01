@@ -1406,7 +1406,8 @@ def confirmed_commands(text: str) -> dict[str, list[str]] | None:
     return rows or None
 
 
-def ci_missing_gates(root: Path, files: list[str], *, notices: list[str] | None = None) -> tuple[list[str], str | None]:
+def ci_missing_gates(root: Path, files: list[str], *, notices: list[str] | None = None,
+                     environments: list[str] | None = None) -> tuple[list[str], str | None]:
     """返回 (缺项列表, 替代说明)。
     有 GitHub Actions 工作流时核对命令表与 rulemason check，返回 (缺项列表, None)，缺项可以为空；
     没有工作流但有其他平台 CI 配置时返回 ([], 说明)；
@@ -1424,7 +1425,7 @@ def ci_missing_gates(root: Path, files: list[str], *, notices: list[str] | None 
     if not is_source_repo(root):
         table[f"{NAME} check"] = [f"{NAME} check"]
     heading = None if fallback else re.search(r"命令表[（(]在\s*`([^\n`]+)`\s*下执行", text)
-    return ci_steps.missing_gates(root, workflow_files, table, fallback, heading[1] if heading else ".", notices), None
+    return ci_steps.missing_gates(root, workflow_files, table, fallback, heading[1] if heading else ".", notices, environments), None
 
 
 def ci_version_mismatch(root: Path, files: list[str], sel: Selection) -> list[str]:
@@ -1455,10 +1456,13 @@ def audit(root: Path, files: list[str], sel: Selection, behind: list[str], since
     report.findings.append(("lint 脚本为占位", lint_placeholders(root, files)))
     ci_gates = "CI 缺少的检查"
     notices: list[str] = []
-    missing_ci, ci_note = ci_missing_gates(root, files, notices=notices)
+    environments: list[str] = []
+    missing_ci, ci_note = ci_missing_gates(root, files, notices=notices, environments=environments)
     report.findings.append((ci_gates, missing_ci))
     if notices:
         report.findings.append(("CI 失败处理", list(dict.fromkeys(notices))))
+    if environments:
+        report.findings.append(("CI 测试环境", list(dict.fromkeys(environments))))
     if ci_note:
         report.notes[ci_gates] = ci_note
     report.findings.append(("CI 钉的版本与记录不一致", ci_version_mismatch(root, files, sel)))

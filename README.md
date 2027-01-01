@@ -319,6 +319,10 @@ rulemason archive-check --compare "$OUT/before.json"
 
 测试按命令入口和测试范围核对。只收集用例或查询版本不算执行，局部筛选不能证明全量覆盖。`python -m pytest`、`uv run pytest -rs` 和既有的 `make test` 别名仍可识别。
 
+Ruff 只列文件、展示配置或打印帮助，以及 `rulemason check --help`，均不算执行检查。额外筛选规则、排除路径或更换配置需要核实。输出格式和 `rulemason check --json` 不改变检查范围。
+
+“CI 测试环境”会定位影响 pytest 的 `PYTEST_ADDOPTS`，只显示位置和原因。工作流、任务、步骤中的设置依次覆盖，显式空字符串取消继承。只收集不算执行，筛选、动态值和非空行内赋值需核实。
+
 同一事件按目标分支或标签核对。不同分支不能互补，复杂过滤条件需要人工确认。“CI 失败处理”单列允许失败的任务或步骤、`|| true` 和 Ruff 的 `--exit-zero` 等线索。请对照实际工作流和分支保护设置复核。
 
 把项目的 lint、测试和 `rulemason check` 一起放进 GitHub Actions，并把该 job 设为合并前必须通过。`rulemason` 版本直接从项目 `.rulemason.yaml` 的 `rulemason:` 那一行读取，运行 `rulemason update` 升级后不必再手改工作流，也不会因为谁本机升级了而失败。只有版本号更旧、副本内容相同时，照常以 0 退出。
