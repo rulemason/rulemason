@@ -203,6 +203,16 @@ export function legacyReport(args, omitEmpty = false) {
   return "旧输入未核实覆盖范围，表内仅统计收到的记录。\n\n" + complexityTable(tool, threshold, before, after);
 }
 
+export function changeTable({ common, renamed, added, removed }) {
+  const lines = ["## 文件变化（仅配对文件参与下方对照）", "",
+    "| 类型 | 改前路径 | 改后路径 | 范围 | 超限数 |", "| --- | --- | --- | --- | ---: |"];
+  for (const path of common) lines.push(tableRow(["同路径", path, path, "配对", "—"]));
+  for (const { from, path } of renamed) lines.push(tableRow(["纯改名", from, path, "配对", "—"]));
+  for (const { path, group, over } of added) lines.push(tableRow(["新增文件", "—", path, group, over]));
+  for (const { path, group, over } of removed) lines.push(tableRow(["移除文件", path, "—", group, over]));
+  return lines.join("\n") + "\n\n";
+}
+
 export function complexityTable(tool, threshold, before, after) {
   const lines = ["## " + tool + " 复杂度（报告阈值 " + threshold + "）", "",
     "| 侧 | 最高 | 超过阈值 | 等于阈值 | 分支合计 |", "| --- | ---: | ---: | ---: | ---: |",

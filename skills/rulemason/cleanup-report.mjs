@@ -159,11 +159,7 @@ function diff(...refs) {
 // 指标只核对该工具在指定范围内的目标，声明清单不能反过来决定扫描范围。
 function metricTargets(scope, run) {
   if (!scope.length || !scope.every(dir => dir === "." || validModule(dir))) throw new InvalidEvidence("指标范围无效");
-  if (["eslint", "ruff"].includes(run.tool)) {
-    const files = metricFiles(run, scope);
-    const suffix = metricSuffix(run.tool);
-    return { files, accepts: path => suffix.test(path) };
-  }
+  if (["eslint", "ruff"].includes(run.tool)) return metricFiles(run, scope);
   const { files, ...options } = productionList(run);
   const accepts = path => fileGroup(path, options) === "supported" && !testFile(path, options)
     && (run.tool !== "pylint" || path.endsWith(".py"));
@@ -202,7 +198,46 @@ function metricContext(head, ref, scope) {
   return { head, base, scope };
 }
 
-function captureMetric(head, [ref, side, kind, directory, ...scope]) {
+// 只有显式指定的本机程序能参与采集。证据里的路径和参数绝不用于启动进程。
+function ruffProfile(binary, run, record) {
+  const stat = lstatSync(binary);
+  if (!stat.isFile() || !(stat.mode & 0o111)) throw new InvalidEvidence("请指定可信 Ruff 可执行文件");
+  const sha256 = byteDigest(readFileSync(binary));
+  const args = ["check", "--isolated", "--no-cache"];
+  return { sha256, version: run.version, snapshot: digest(record),
+    show: [...args, "--show-files", "--"],
+    args: [...args, "--ignore-noqa", "--select", "C901", "--config", "lint.mccabe.max-complexity=0",
+      "--output-format", "json", "--"] };
+}
+
+function verifyRuff(binary, run, record) {
+  if (run.tool !== "ruff" || !record.files.length) throw new Error("隔离重验只用于非空 Ruff 清单");
+  const profile = ruffProfile(binary, run, record);
+  function execute(args, exit) {
+    const result = spawnSync(binary, args, {
+      maxBuffer: 64 * 1024 * 1024, timeout: 10_000, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "pipe"],
+    });
+    if (result.error || result.status !== exit || result.stderr.length) throw new Error("隔离 Ruff 执行失败或超时");
+    return result.stdout;
+  }
+  if (execute(["--version"], 0).toString().trim().split(/\s+/u)[1] !== run.version) throw new Error("Ruff 版本不符");
+  const paths = run.files.map(file => join(run.root, file));
+  if (byteDigest(execute([...profile.show, ...paths], 0)) !== run.showSha256
+      || byteDigest(execute([...profile.args, ...paths], run.exit)) !== run.sha256) {
+    throw new Error("隔离 Ruff 原始输出与记录不同");
+  }
+  return profile;
+}
+
+function metricBaseline(context, run, current) {
+  const baseline = metricState(context, run, "before");
+  const changed = changedPaths(baseline.entries, current.entries);
+  if (context.base !== context.head) changed.unshift("head 不符，请在基线提交的工作区采集");
+  if (changed.length) throw new Error("改前工作区与基线不符：" + changed.join("、"));
+  return baseline.record;
+}
+
+function captureMetric(head, [ref, side, kind, directory, ...scope], binary) {
   if (!["before", "after"].includes(side) || !["complexity", "duplicates"].includes(kind)) {
     throw new Error("用法：metric-snapshot <基线> <before|after> <complexity|duplicates> <证据目录> <路径…>");
   }
@@ -216,55 +251,104 @@ function captureMetric(head, [ref, side, kind, directory, ...scope]) {
   if (run.tool === "ruff") metricInput(root, side + ".txt", run.showSha256);
   const current = metricState(context, run, "after");
   if (current.changed.length) throw new Error("清单与目标不符：" + current.changed.join("、"));
-  if (side === "after") return current.record;
-  const baseline = metricState(context, run, "before");
-  const changed = changedPaths(baseline.entries, current.entries);
-  if (context.base !== head || changed.length) throw new Error("改前工作区与基线不符：" + changed.join("、"));
-  return baseline.record;
+  const record = side === "after" ? current.record : metricBaseline(context, run, current);
+  if (binary) record.isolatedRuff = verifyRuff(binary, run, record);
+  return record;
 }
 
-function checkMetricSide(root, side, run, context) {
-  const previous = readEvidence(root, side + ".snapshot.json");
+function metricDrift(files, entries) {
+  const diff = { added: [], removed: [], content: [], mode: [] };
+  for (const path of changedPaths(files, entries)) {
+    const old = files.get(path);
+    const current = entries.get(path);
+    if (!old) diff.added.push(path);
+    else if (!current) diff.removed.push(path);
+    else {
+      if (old.oid !== current.oid) diff.content.push(path);
+      if (old.mode !== current.mode) diff.mode.push(path);
+    }
+  }
+  return diff;
+}
+
+function checkMetricSide(side, run, context, previous, reasons) {
+  if (!run?.tool) throw new InvalidEvidence("缺少实测工具记录");
   const { record, entries, changed } = metricState(context, run, side);
-  for (const key of ["side", "base", "head", "scope", "input"]) {
-    if (JSON.stringify(previous[key]) !== JSON.stringify(record[key])) throw new InvalidEvidence(key + " 不符");
+  for (const key of ["side", "base", "scope", "input"]) {
+    if (JSON.stringify(previous[key]) !== JSON.stringify(record[key])) reasons.push(side + " " + key + " 不符");
   }
   const { files, reason } = fileEntries(previous.files);
   if (!files) throw new InvalidEvidence(reason);
-  return [...changed, ...changedPaths(files, entries)];
+  const differences = metricDrift(files, entries);
+  return { entries, differences, changed: [...changed, ...Object.values(differences).flat()] };
+}
+
+function inHistory({ base, head }, prior) {
+  if (typeof prior !== "string" || prior.length !== head.length || !/^[a-f0-9]+$/u.test(prior)) return false;
+  if (runGit(["cat-file", "-t", prior], [0, 1, 128]).stdout.toString().trim() !== "commit") return false;
+  return ancestor(base, prior) && ancestor(prior, head);
+}
+
+function confirmProfile(binary, run, { isolatedRuff, ...record }, side, reasons) {
+  if (!binary && !isolatedRuff) return false;
+  try {
+    if (binary && run.tool === "ruff" && record.files.length && isolatedRuff
+        && digest(ruffProfile(binary, run, record)) === digest(isolatedRuff)) return true;
+  } catch (error) {
+    if (!(error instanceof InvalidEvidence) && !inputError(error)) throw error;
+  }
+  reasons.push(side + " 隔离 Ruff 快照、程序或参数未核实，请重新取数");
+  return false;
 }
 
 function unbound(reason) {
   return { usable: false, binding: { status: "unbound", reasons: [reason], changed: [] } };
 }
 
-function bindMetric(root, meta, context, comparable) {
-  if (!comparable) return unbound("两侧没有可比实测值");
-  if (!context) return unbound("未指定基线和范围，仅作历史回读");
-  const reasons = [];
+function collectBinding(root, meta, context, snapshots, binary, binding) {
   const affected = new Set();
-  let status = "matched";
+  const { reasons, differences } = binding;
+  let verified = true;
   for (const side of ["before", "after"]) {
     try {
-      for (const path of checkMetricSide(root, side, meta[side], context)) affected.add(path);
+      const previous = readEvidence(root, side + ".snapshot.json");
+      const expected = side === "before" ? context.base : context.head;
+      if (previous.head !== expected) binding[side] = { from: previous.head, to: expected };
+      const result = checkMetricSide(side, meta[side], context, previous, reasons);
+      snapshots[side] = result.entries;
+      differences[side] = result.differences;
+      for (const path of result.changed) affected.add(path);
+      if (!confirmProfile(binary, meta[side], previous, side, reasons)) verified = false;
     } catch (error) {
       if (!(error instanceof InvalidEvidence) && !inputError(error)) throw error;
-      if (error.code === "ENOENT" && status !== "stale") status = "unbound";
-      else status = "stale";
+      verified = false;
+      if (error.code === "ENOENT") binding.status = "unbound";
       reasons.push(side + " " + (error.syscall ? "快照或目标不可读" : error.message));
     }
   }
-  const changed = [...affected].sort();
-  if (changed.length) {
-    reasons.push("文件内容、模式或范围变化，需要重测");
-    status = "stale";
+  binding.changed = [...affected].sort();
+  if (affected.size) reasons.push("文件内容、模式或范围变化，需要重测");
+  return verified;
+}
+
+function bindMetric(root, meta, context, comparable, snapshots = {}, binary) {
+  if (!context) return unbound("未指定基线和范围，仅作历史回读");
+  const binding = { status: "matched", reasons: [], differences: {} };
+  const verified = collectBinding(root, meta, context, snapshots, binary, binding);
+  const { reasons, before, after } = binding;
+  if (!comparable) reasons.push("两侧没有可比实测值");
+  if (before) reasons.push("before head 不符，须在基线提交重新采集");
+  if (after) {
+    if (verified && !reasons.length && inHistory(context, after.from)) binding.revalidated = after;
+    else reasons.push("after head 不符，提交历史或隔离依赖未核实，需要重测");
   }
-  return { usable: status === "matched", binding: { status, changed, reasons } };
+  if (reasons.length && binding.status === "matched") binding.status = "stale";
+  return { usable: !reasons.length, binding };
 }
 
 function metricInput(root, name, expected) {
   const bytes = evidenceBytes(root, name);
-  if (createHash("sha256").update(bytes).digest("hex") !== expected) throw new InvalidEvidence(name + " 摘要不符");
+  if (byteDigest(bytes) !== expected) throw new InvalidEvidence(name + " 摘要不符");
   return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 }
 
@@ -272,15 +356,176 @@ function metricSuffix(tool) {
   return tool === "ruff" ? /\.pyi?$/iu : /\.(?:[cm]?[jt]s|[jt]sx|html)$/iu;
 }
 
+function scopeOptions({ production = [], tests = [] }) {
+  return { production: scopeList(production), tests: scopeList(tests) };
+}
+
+function metricPolicy(run) {
+  // 旧快照按后缀收集全部文件，不能追认为生产范围。
+  const { population = "all" } = run;
+  if (!["production", "with-tests", "all"].includes(population)) throw new InvalidEvidence("复杂度用途无效");
+  const options = scopeOptions(run);
+  if (population === "all" && (options.production.length || options.tests.length)) {
+    throw new InvalidEvidence("全范围不接受生产或测试标记");
+  }
+  return { population, ...options };
+}
+
 function metricFiles(run, scope) {
   if (!Array.isArray(run.files)) throw new InvalidEvidence("缺少预期清单");
   const files = run.files.map(reportPath).sort();
   const suffix = metricSuffix(run.tool);
+  const policy = metricPolicy(run);
+  function accepts(file) {
+    if (!suffix.test(file)) return false;
+    if (policy.population === "all") return true;
+    return fileGroup(file, policy) === "supported"
+      && (policy.population === "with-tests" || !testFile(file, policy));
+  }
   if (new Set(files).size !== files.length) throw new InvalidEvidence("清单重复");
   for (const file of files) {
-    if (!suffix.test(file) || !scope.some(dir => covers(dir, file))) throw new InvalidEvidence("超出语言或统计范围 " + file);
+    if (!accepts(file) || !scope.some(dir => covers(dir, file))) throw new InvalidEvidence("超出语言或统计范围 " + file);
   }
-  return files;
+  return { files, accepts, policy };
+}
+
+function metricGroups(files, policy, rows, limit) {
+  if (policy.population === "all") return null;
+  const groups = { production: { files: [], over: null }, tests: { files: [], over: null } };
+  const group = path => testFile(path, policy) ? groups.tests : groups.production;
+  for (const file of files) {
+    const target = group(file);
+    target.files.push(file);
+    target.over = 0;
+  }
+  for (const row of rows) {
+    if (row.score > limit) group(row.file).over++;
+  }
+  return groups;
+}
+
+function metricIndex(entries, side) {
+  const byBlob = new Map();
+  const byPath = new Map();
+  for (const [path, entry] of entries) {
+    byBlob.set(entry.oid, byBlob.has(entry.oid) ? null : path);
+    const group = side.groups ? (testFile(path, side.policy) ? "tests" : "production") : "all";
+    byPath.set(path, { ...entry, group, rows: [], over: 0 });
+  }
+  for (const row of side.rows) {
+    const file = byPath.get(row.file);
+    file.rows.push(row);
+    if (row.score > side.limit) file.over++;
+  }
+  return { byPath, byBlob };
+}
+
+function sameDiagnostics(a, b) {
+  const signature = rows => JSON.stringify(rows.map(({ name, line, score }) => [name, line, score]));
+  return a.mode === b.mode && a.group === b.group && signature(a.rows) === signature(b.rows);
+}
+
+// Git 的相似改名仅用作冲突线索。未暂存的移动也可能在范围外留下另一端。
+function migrationHints(stats, before, after, tool) {
+  const suffix = metricSuffix(tool);
+  const conflicts = new Set();
+  let outsideAddition = fields("ls-files", "--others", "--exclude-standard", "-z")
+    .some(path => !after.has(path) && suffix.test(path));
+  let outsideRemoval = false;
+  for (const { status, from, path } of diff(stats.base)) {
+    if (from && before.has(from) !== after.has(path)) conflicts.add(before.has(from) ? from : path);
+    if ((from || status === "A") && !after.has(path) && suffix.test(path)) outsideAddition = true;
+    const source = from || path;
+    if ((from || status === "D") && !before.has(source) && suffix.test(source)) outsideRemoval = true;
+  }
+  return { conflicts, outsideAddition, outsideRemoval };
+}
+
+function compareFiles(stats, old, current, tool) {
+  const hints = migrationHints(stats, old.byPath, current.byPath, tool);
+  const common = [], renamed = [], removed = [];
+  const additions = new Set(current.byPath.keys());
+  for (const [from, file] of old.byPath) {
+    if (additions.delete(from)) {
+      common.push(from);
+      continue;
+    }
+    const path = current.byBlob.get(file.oid);
+    if (!hints.outsideAddition && !hints.outsideRemoval
+        && old.byBlob.get(file.oid) === from && !old.byPath.has(path)
+        && additions.has(path) && !hints.conflicts.has(from) && !hints.conflicts.has(path)
+        && sameDiagnostics(file, current.byPath.get(path))) {
+      additions.delete(path);
+      renamed.push({ from, path });
+    } else removed.push(from);
+  }
+  const review = [];
+  const describe = ({ path, group, over }) => ({ path, group, over });
+  function classify(paths, index, uncertain) {
+    const confirmed = [];
+    for (const path of paths) {
+      if (uncertain || hints.conflicts.has(path)) review.push(path);
+      else confirmed.push(describe(index.get(path)));
+    }
+    return confirmed;
+  }
+  return { common, renamed, review,
+    added: classify(additions, current.byPath, removed.length || hints.outsideRemoval),
+    removed: classify(removed, old.byPath, additions.size || hints.outsideAddition) };
+}
+
+function pairedMetrics(comparison, old, current) {
+  const paired = {}, oldRows = [], newRows = [];
+  function append(from, path) {
+    const left = old.byPath.get(from);
+    const right = current.byPath.get(path);
+    const counts = paired[left.group] ??= { before: 0, after: 0 };
+    counts.before += left.over;
+    counts.after += right.over;
+    for (const row of left.rows) oldRows.push({ ...row, file: path });
+    for (const row of right.rows) newRows.push(row);
+  }
+  for (const path of comparison.common) append(path, path);
+  for (const { from, path } of comparison.renamed) append(from, path);
+  comparison.paired = paired;
+  return { oldRows, newRows };
+}
+
+function changedMetrics(stats, snapshots, left, right, engine) {
+  if (!stats.usable) {
+    if (stats.measurement.status === "measured") stats.measurement.status = "unverified";
+    stats.gaps.push("清单变化，须先核实两侧快照");
+    return;
+  }
+  const old = metricIndex(snapshots.before, left);
+  const current = metricIndex(snapshots.after, right);
+  const comparison = compareFiles(stats, old, current, left.tool);
+  stats.comparison = comparison;
+  if (comparison.review.length) {
+    stats.gaps.push("文件迁移待核对，无法确认同组、唯一且内容、模式和读数一致的对应关系");
+    stats.usable = false;
+    return;
+  }
+  if (stats.measurement.status === "not_applicable") {
+    stats.usable = false;
+    return;
+  }
+  const { oldRows, newRows } = pairedMetrics(comparison, old, current);
+  stats.productionUsable = Boolean(comparison.paired.production);
+  stats.complexity = engine.changeTable(comparison) + metricDetails(engine, right, oldRows, newRows, comparison.paired);
+}
+
+function metricDetails(engine, { tool, limit, groups }, oldRows, newRows, paired) {
+  const table = (left, right) => engine.complexityTable(tool, limit, left, right);
+  if (!groups) return "全部文件（未区分生产和测试）\n\n" + table(oldRows, newRows);
+  const sections = [];
+  for (const [name, title] of [["production", "生产"], ["tests", "测试"]]) {
+    const paths = new Set(groups[name].files);
+    if (!paths.size || (paired && !paired[name])) continue;
+    const selected = row => paths.has(row.file);
+    sections.push("# " + title + "文件\n\n" + table(oldRows.filter(selected), newRows.filter(selected)));
+  }
+  return sections.join("\n");
 }
 
 function measurementSide(root, side, run, scope, engine) {
@@ -291,15 +536,16 @@ function measurementSide(root, side, run, scope, engine) {
       || run.probeMax !== 0 || !Number.isSafeInteger(run.limit) || run.limit < 0) {
     throw new InvalidEvidence("工具、版本、根目录或阈值未核实");
   }
-  const files = metricFiles(run, scope);
+  const { files, policy } = metricFiles(run, scope);
   const { tool, version, limit, exit, sha256 } = run;
-  const base = { tool, version, limit, files, sha256, over: null };
+  const base = { tool, version, limit, files, policy, sha256, over: null };
   if (!Number.isSafeInteger(exit)) throw new InvalidEvidence("未记录退出码");
   const entries = parseRecord(metricInput(root, side + ".json", sha256));
   const listing = tool === "ruff" ? metricInput(root, side + ".txt", run.showSha256) : null;
   const rows = engine.measureCoverage(run, files, entries, listing);
-  if (!files.length) return { ...base, status: "not_applicable", reason: "清单为空" };
-  return { ...base, status: "measured", over: rows.filter(row => row.score > limit).length, rows };
+  if (!files.length) return { ...base, status: "not_applicable", reason: "清单为空", rows };
+  const groups = metricGroups(files, policy, rows, limit);
+  return { ...base, status: "measured", groups, over: rows.filter(row => row.score > limit).length, rows };
 }
 
 function measurementStatus(before, after, gaps) {
@@ -307,19 +553,19 @@ function measurementStatus(before, after, gaps) {
     if (side.reason) gaps.push(label + "：" + side.reason);
   }
   const status = [before.status, after.status];
-  for (const code of ["failed", "unverified", "not_applicable"]) {
+  for (const code of ["failed", "unverified"]) {
     if (status.includes(code)) return code;
   }
-  for (const key of ["tool", "version", "limit", "files"]) {
+  for (const key of ["tool", "version", "limit", "policy"]) {
     if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) {
       gaps.push("两侧 " + key + " 不一致");
       return "unverified";
     }
   }
-  return "measured";
+  return status.includes("not_applicable") ? "not_applicable" : "measured";
 }
 
-async function metricReport(stats, args) {
+async function metricReport(stats, args, binary) {
   const { gaps, scope } = stats;
   const engine = await import("./complexity-report.mjs");
   if (args.length !== 1) {
@@ -332,7 +578,7 @@ async function metricReport(stats, args) {
       if (!(error instanceof engine.DiagnosticError)) throw error;
       gaps.push("复杂度未测：" + error.message);
     }
-    return { ...stats, ...unbound(message) };
+    return { ...stats, ...unbound(message), productionUsable: false };
   }
   const root = evidenceRoot(args[0]);
   const meta = readEvidence(root, "complexity.json");
@@ -352,8 +598,18 @@ async function metricReport(stats, args) {
   const { rows: newRows, ...after } = read("after");
   const status = measurementStatus(before, after, gaps);
   stats.measurement = { status, before, after };
-  if (status === "measured") stats.complexity = engine.complexityTable(before.tool, before.limit, oldRows, newRows);
-  return { ...stats, ...bindMetric(root, meta, stats, status === "measured") };
+  const snapshots = {};
+  const canCheck = status === "measured" || (status === "not_applicable" && before.status !== after.status);
+  Object.assign(stats, bindMetric(root, meta, stats, canCheck, snapshots, binary));
+  stats.productionUsable = false;
+  if (!canCheck) return stats;
+  if (JSON.stringify(before.files) !== JSON.stringify(after.files)) {
+    changedMetrics(stats, snapshots, { ...before, rows: oldRows }, { ...after, rows: newRows }, engine);
+  } else {
+    stats.complexity = metricDetails(engine, before, oldRows, newRows);
+    stats.productionUsable = stats.usable && Boolean(before.groups?.production.files.length);
+  }
+  return stats;
 }
 
 function layer(name, rows) {
@@ -736,8 +992,12 @@ function changedPaths(before, after) {
   }).sort();
 }
 
+function byteDigest(bytes) {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
 function digest(value) {
-  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
+  return byteDigest(JSON.stringify(value));
 }
 
 function planDigest({ version, steps, required, finalRequired, runs, stepRequired }) {
@@ -1427,7 +1687,7 @@ function scopeList(items) {
 
 function productionList({ files, tests = [], production = [], tool }) {
   if (!Array.isArray(files) || !files.length || !Array.isArray(tests)) throw new InvalidEvidence("缺少生产清单或测试范围无效");
-  const options = { production: scopeList(production), tests: scopeList(tests) };
+  const options = scopeOptions({ production, tests });
   const paths = files.map(reportPath).sort();
   if (new Set(paths).size !== paths.length) throw new InvalidEvidence("清单路径重复");
   for (const file of paths) {
@@ -1603,7 +1863,7 @@ function compareDuplicates(root, { before, after, manual = [] }) {
   return result;
 }
 
-function pathReport(head, mode, args) {
+function pathReport(head, mode, args, binary) {
   const ref = mode === "stats" ? args.shift() : null;
   const marker = args.indexOf("--complexity");
   const metrics = marker < 0 ? [] : args.splice(marker).slice(1);
@@ -1612,16 +1872,27 @@ function pathReport(head, mode, args) {
   if (mode === "stats" && ref) {
     const stats = statistics(head, ref, args);
     if (marker < 0) return stats;
-    return metricReport({ ...stats, gaps: [] }, metrics);
+    return metricReport({ ...stats, gaps: [] }, metrics, binary);
   }
   throw new Error("用法：queue [模块…]、duplicates <证据目录>、snapshot <证据目录>、draft <范围> <证据目录> [--index] [--commitlint]、evidence <证据目录>、history <路径...> 或 stats <基线提交> <路径...> [--complexity <已有报告参数>]");
+}
+
+function ruffOption(mode, args) {
+  if (!["metric-snapshot", "stats"].includes(mode) || args[0] !== "--verify-ruff") return;
+  const [, binary] = args.splice(0, 2);
+  if (!binary || !isAbsolute(binary)) throw new Error("请指定可信 Ruff 程序的绝对路径");
+  if (mode === "stats" && args.indexOf("--complexity") !== args.length - 2) {
+    throw new Error("重验时需要 --complexity <证据目录>");
+  }
+  return binary;
 }
 
 async function main([mode, ...args]) {
   if (git("rev-parse", "--show-prefix") !== "\n") throw new Error("请在仓库根运行");
   const head = git("rev-parse", "--verify", "HEAD").trim();
   if (mode === "duplicates") return duplicates(head, args);
-  if (mode === "metric-snapshot") return captureMetric(head, args);
+  const binary = ruffOption(mode, args);
+  if (mode === "metric-snapshot") return captureMetric(head, args, binary);
   if (mode === "queue") return queue(head, args);
   if (mode === "evidence" && args.length === 1) return evidence(head, evidenceRoot(args[0]));
   if (mode === "snapshot" && args.length === 1) {
@@ -1634,7 +1905,7 @@ async function main([mode, ...args]) {
     if (!flags.every(flag => ["--index", "--commitlint"].includes(flag))) throw new Error("未知拟稿选项");
     return draft(head, args[0], evidenceRoot(args[1]), flags);
   }
-  return pathReport(head, mode, args);
+  return pathReport(head, mode, args, binary);
 }
 
 try {

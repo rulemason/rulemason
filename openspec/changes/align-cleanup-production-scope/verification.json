@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "change": "align-cleanup-production-scope",
+  "scope": "align-cleanup-production-scope 本地工作区",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "uv run pytest 共 1393 项通过，零跳过"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "两轮独立审查，删除多余参数并补纯测试反例后六项通过"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check . 通过"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate align-cleanup-production-scope --strict 通过"
+    }
+  ],
+  "before": {
+    "count": 11,
+    "failures": [
+      { "id": "test_production_capture", "reason": "未按生产范围验全清单", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_test_only_gain", "reason": "原报告未区分生产与全部文件", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_full_scope_is_not_production[options0]", "reason": "原报告未区分生产与全部文件", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_full_scope_is_not_production[options1]", "reason": "原报告未区分生产与全部文件", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_explicit_production_and_copies", "reason": "未按生产范围验全清单", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_scope[invalid]", "reason": "旧入口忽略用途，接受错误清单", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_scope[None]", "reason": "旧入口忽略用途，接受错误清单", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_invalid_scope[1]", "reason": "旧入口忽略用途，接受错误清单", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_wrong_scope", "reason": "旧入口忽略用途，接受错误清单", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_different_overrides", "reason": "未核对两侧分类覆盖项", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_missing_production", "reason": "未按生产范围验全清单", "rerun": "passed", "evidence": "专项与全量 pytest 通过" }
+    ]
+  }
+}

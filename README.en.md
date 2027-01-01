@@ -359,12 +359,18 @@ Run `node "<skill directory>/cleanup-report.mjs" stats <base> <paths…> --compl
 ```json
 {
   "schema": 1,
-  "before": {"tool":"eslint","version":"10.17.0","probeMax":0,"limit":15,"root":"/old","files":["lib/a.js"],"exit":1,"sha256":"<SHA-256>"},
-  "after": {"tool":"eslint","version":"10.17.0","probeMax":0,"limit":15,"root":"/new","files":["lib/a.js"],"exit":0,"sha256":"<SHA-256>"}
+  "before": {"tool":"eslint","population":"production","version":"10.17.0","probeMax":0,"limit":15,"root":"/old","files":["lib/a.js"],"exit":1,"sha256":"<SHA-256>"},
+  "after": {"tool":"eslint","population":"production","version":"10.17.0","probeMax":0,"limit":15,"root":"/new","files":["lib/a.js"],"exit":0,"sha256":"<SHA-256>"}
 }
 ```
 
 Supply the actual absolute roots, versions, exit codes, expected repository-relative files and lowercase SHA-256 hex digests of the original bytes. ESLint coverage comes from filePath. For Ruff set tool to ruff and limit to 10. Also save raw `ruff check --isolated --show-files -- <files…>` output for each side as before.txt and after.txt, with its digest in showSha256. Check stderr. For no input, skip execution and use empty arrays, empty Ruff listings and exit 0.
+
+For production cleanup set `"population":"production"` on both sides of complexity.json. Use the same tests and production path arrays as the queue. Explicit production takes precedence and generated copies are excluded. For a separate test breakdown use `"population":"with-tests"`. Inspect files and over under groups.production and groups.tests. An empty group has a null count. Keep the same classification on both sides and include all eligible targets regardless of queue progress.
+
+An omitted population or all selects every file of the language without overrides. Each over count describes that side only. For production claims require productionUsable and use only the production group.
+
+When file lists differ, verify both snapshots first. Inspect common and renamed under comparison. A rename requires unique identical content on both sides, unchanged file mode, group and function readings. Compare only the paired group counts. Inspect added and removed files and their counts separately. Do not subtract the raw totals. A single empty side permits a file inventory only. Concurrent additions or removals outside the selection in the same language can make a rename uncertain. Resolve any paths in review before claiming improvement. Duplication still requires identical production lists for a delta.
 
 Inspect measurement and gaps. Only measured results are comparable. Other states are not_applicable (empty), failed (tool failure) and unverified (missing evidence or inconsistent settings). The six legacy arguments still replay records without verifying coverage.
 
@@ -381,6 +387,19 @@ node "$skill/cleanup-report.mjs" stats "$base" src --complexity "$dir"
 Set skill to the skill directory, base to the fixed starting commit ID and dir to the evidence directory. Run the first command before changes and the second afterwards. For duplication use duplicates in both snapshots and compare with `duplicates "$dir" --base "$base" src`. Supply the same ordered repository paths. Before files must match the base commit. The complexity root must match the physical worktree root at capture time. After files cover the current HEAD and regular worktree targets including non-ignored untracked files. The tool determines the relevant languages. Duplication also filters for production files.
 
 Only cite a current improvement when usable is true. Check binding for matched, unbound (missing or incomparable) or stale. Use changed and reasons to rerun affected measurements. Tables and delta remain available for historical inspection. Snapshots check file content, modes and records. They cannot prove execution or detect coordinated tampering.
+
+**Optional isolated Ruff verification across commits**
+
+Use a trusted native Ruff executable. Set ruffBin to its absolute path. Use the same version on both sides. List every target in the order recorded in files. Save each command’s stdout and check stderr, exit codes and digests.
+
+```sh
+"$ruffBin" check --isolated --no-cache --show-files -- src/a.py
+"$ruffBin" check --isolated --no-cache --ignore-noqa --select C901 --config lint.mccabe.max-complexity=0 --output-format json -- src/a.py
+```
+
+Insert `--verify-ruff "$ruffBin"` directly after metric-snapshot on both sides and after stats, before the fixed "$base". Capture repeats the version check and both commands with a 10-second timeout each. Keep the targets stable during capture. Isolation ignores project Ruff settings. Verification reads the executable digest, snapshots, raw output and current targets. It never runs commands from evidence.
+
+Capture before at the base commit. The after commit must lie on a history path from the base to current HEAD. Inspect binding.revalidated for the previous and current commits and still check usable. Inspect differences for added, removed, content and mode changes. Remeasure after a commit change for older evidence, mismatched tools or flags, duplication and frontend results. Staging and draft checks remain separate.
 
 **Verify duplication results**
 
