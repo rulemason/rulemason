@@ -1450,7 +1450,7 @@ function checkDraftRequest(head, scope, plan, request, width, gaps) {
   }
 }
 
-function draft(head, scope, root, flags) {
+function draft(head, scope, root, flags, checkedMessage) {
   const plan = loadPlan(root);
   const request = readEvidence(root, "final/draft.json");
   const target = flags.includes("--index") ? "index" : "worktree";
@@ -1470,7 +1470,8 @@ function draft(head, scope, root, flags) {
   const expected = request.step === plan.steps ? pairs : [];
   if (JSON.stringify(deferred(message, scope, tree)) !== JSON.stringify(expected)) gaps.push("暂缓记录回读不符");
   if (message.split("\n").some(line => line.length > width)) gaps.push("单行超限，保留原文");
-  checkLint(message, flags.includes("--commitlint"), gaps, binding.valid);
+  if (checkedMessage === undefined) checkLint(message, flags.includes("--commitlint"), gaps, binding.valid);
+  else if (checkedMessage !== message) gaps.push("commitlint 执行期间拟稿已变更，请重新检查");
   if (!binding.valid) {
     gaps.push(...binding.gaps);
     return { ...blocked, message: binding.changed === null ? message : null };
@@ -1542,16 +1543,27 @@ function checkDeliveryFilters() {
 }
 
 async function delivery(head, args, binary) {
-  // 1. 复用原拟稿和目标绑定，禁止预览触发项目程序。
+  // 1. 复用原拟稿和目标绑定，仅按显式请求执行本地检查。
   const { positionals, values } = parseArgs({ args, allowPositionals: true, options: {
-    index: { type: "boolean" }, complexity: { type: "string" },
+    index: { type: "boolean" }, commitlint: { type: "boolean" }, complexity: { type: "string" },
   } });
   if (positionals.length !== 2 || (binary && !values.complexity)) {
-    throw new Error("用法：delivery <范围> <证据目录> [--index] [--complexity <指标目录>]");
+    throw new Error("用法：delivery <范围> <证据目录> [--index] [--commitlint] [--complexity <指标目录>]");
   }
   const [scope, directory] = positionals;
   checkDeliveryFilters();
-  const result = draft(head, scope, evidenceRoot(directory), values.index ? ["--index"] : []);
+  const flags = values.index ? ["--index"] : [];
+  if (values.commitlint) flags.push("--commitlint");
+  const root = evidenceRoot(directory);
+  let result = draft(head, scope, root, flags);
+  // 本地程序可改变工作区。重新核对交付目标和已检查的原文，不重复启动程序。
+  if (values.commitlint && result.ready) {
+    checkDeliveryFilters();
+    if (git("rev-parse", "--verify", "HEAD").trim() !== head || evidenceRoot(directory) !== root) {
+      throw new Error("commitlint 执行期间提交或证据目录已变化，请重新核验");
+    }
+    result = draft(head, scope, root, flags, result.message);
+  }
   const { binding, report: { stats, acceptance, counts } } = result;
   const gaps = new Set([...result.gaps, ...binding.gaps]);
   if (acceptance.phase !== "final") gaps.add("当前仅为阶段验证，需完成最终验证");

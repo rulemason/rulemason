@@ -28,7 +28,7 @@ def repo(tmp_path, request):
     return tmp_path
 
 
-def preview(repo, packet, binary=None, pair=None, *, index=False, ready=True):
+def preview(repo, packet, binary=None, pair=None, *, index=False, lint=False, ready=True):
     root = packet[0]
     args = [NODE, SCRIPT, "delivery"]
     if binary:
@@ -38,6 +38,8 @@ def preview(repo, packet, binary=None, pair=None, *, index=False, ready=True):
         args.extend(["--complexity", pair[1]])
     if index:
         args.append("--index")
+    if lint:
+        args.append("--commitlint")
 
     def state():
         return snapshot(repo), snapshot(root), git(repo, "ls-files", "-s"), git(repo, "rev-parse", "HEAD")
@@ -193,3 +195,71 @@ def test_invalid_metric_directory(repo, packet):
             invalid.symlink_to(packet[0], target_is_directory=True)
         result = preview(repo, packet, pair=(repo, invalid), ready=False)
         assert result["metrics"]["retest"] == ["src"] and "目录" in str(result["gaps"])
+
+
+@pytest.mark.parametrize("repo", ["reuse"], indirect=True)
+@pytest.mark.parametrize("outcome", ["pass", "reject", "missing"])
+def test_delivery_commitlint(repo, packet, binary, outcome, tmp_path_factory):
+    fields, before = start(repo, packet, binary)
+    write(repo, APP, LOW)
+    pair = capture(before, binary, "after")
+    write(repo, ".git/info/exclude", "/node_modules/\n")
+    write(repo, ".commitlintrc.json", "{}")
+    packet[1]["outside"] = [".commitlintrc.json"]
+    marker = tmp_path_factory.mktemp("lint") / "stdin"
+    if outcome != "missing":
+        write(repo, "node_modules/@commitlint/cli/cli.js",
+              "const fs = require('node:fs');\n"
+              f"fs.appendFileSync({json.dumps(str(marker))}, fs.readFileSync(0));\n"
+              f"process.exitCode = {int(outcome == 'reject')};\n")
+    original = draft(repo, packet, fields, ready=False)["message"]
+    default = preview(repo, packet, binary, pair, ready=False)
+    assert "--commitlint" in str(default["gaps"]) and not marker.exists()
+    preview(repo, packet, binary, pair, index=True, lint=True, ready=False)
+    assert not marker.exists()
+    git(repo, "add", APP, ".commitlintrc.json")
+    result = preview(repo, packet, binary, pair, index=True, lint=True, ready=outcome == "pass")
+    if outcome == "missing":
+        assert "未找到本地 commitlint" in str(result["gaps"]) and not marker.exists()
+    else:
+        assert marker.read_text() == original + "\n"
+    if outcome == "pass":
+        assert result["message"] == original
+        assert result["metrics"]["groups"]["production"] == {"before": 1, "after": 0}
+    else:
+        assert not result["message"] and not result["metrics"]["groups"]
+        assert "commitlint" in str(result["gaps"])
+
+
+def run_mutating_lint(repo, packet, script):
+    """返回含副作用的本地检查所产生的交付报告。"""
+    fields = setup_draft(repo, packet)
+    write(repo, ".git/info/exclude", "/node_modules/\n")
+    write(repo, "node_modules/@commitlint/cli/cli.js", script)
+    draft(repo, packet, fields)
+    result = subprocess.run([NODE, SCRIPT, "delivery", "src", packet[0], "--commitlint"],
+                            cwd=repo, capture_output=True, text=True, timeout=20)
+    report = json.loads(result.stdout)
+    assert result.returncode == 1 and not report["ready"] and report["message"] is None
+    return report
+
+
+@pytest.mark.parametrize("repo", ["tests"], indirect=True)
+def test_commitlint_changes_target(repo, packet):
+    report = run_mutating_lint(repo, packet, "require('node:fs').appendFileSync('src/app.py', '# changed\\n');\n")
+    assert (repo / APP).read_text() == LOW + "# changed\n"
+    assert report["binding"]["changed"] == [APP]
+
+
+@pytest.mark.parametrize("repo", ["tests"], indirect=True)
+def test_commitlint_changes_message(repo, packet):
+    path = packet[0] / "final/draft.json"
+    report = run_mutating_lint(repo, packet, f"""
+const fs = require("node:fs");
+fs.readFileSync(0);
+const path = {json.dumps(str(path))};
+const data = JSON.parse(fs.readFileSync(path));
+data.deferred = [["src/app.py", "待确认"]];
+fs.writeFileSync(path, JSON.stringify(data));
+""")
+    assert report["binding"]["valid"] and "拟稿已变更" in str(report["gaps"])

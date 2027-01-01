@@ -12,12 +12,12 @@
     {
       "id": "tests",
       "status": "passed",
-      "evidence": "uv run pytest 全量 1474 项通过，零跳过。"
+      "evidence": "修订后全量收集的 1478 项及追加拟稿变化用例通过，共 1479 项，零跳过。"
     },
     {
       "id": "review",
       "status": "passed",
-      "evidence": "独立审查两轮。复现外部 Git 过滤器写标记及不合规指标目录缺补测范围，修复后两个用例通过，复核无剩余阻断。"
+      "evidence": "独立审查两轮。复现外部 Git 过滤器写标记及不合规指标目录缺补测范围，修复后两个用例通过，复核无剩余阻断。显式检查修订复核两轮无阻断，另补拟稿变化反例。"
     },
     {
       "id": "ruff",
@@ -31,7 +31,7 @@
     }
   ],
   "before": {
-    "count": 6,
+    "count": 10,
     "failures": [
       {
         "id": "test_optional_metrics[tests]",
@@ -68,6 +68,30 @@
         "reason": "旧入口未识别交付预览，参数被当作相对路径拒绝",
         "rerun": "passed",
         "evidence": "专项与全量回归通过"
+      },
+      {
+        "id": "test_delivery_commitlint[pass-reuse]",
+        "reason": "预览未识别 --commitlint",
+        "rerun": "passed",
+        "evidence": "修订后的专项和全量均通过"
+      },
+      {
+        "id": "test_delivery_commitlint[reject-reuse]",
+        "reason": "预览未识别 --commitlint",
+        "rerun": "passed",
+        "evidence": "修订后的专项和全量均通过"
+      },
+      {
+        "id": "test_delivery_commitlint[missing-reuse]",
+        "reason": "预览未识别 --commitlint",
+        "rerun": "passed",
+        "evidence": "修订后的专项和全量均通过"
+      },
+      {
+        "id": "test_commitlint_changes_target[tests]",
+        "reason": "工具修改目标后仍返回成功",
+        "rerun": "passed",
+        "evidence": "重新核对当前交付目标后拒绝失效读数"
       }
     ]
   }

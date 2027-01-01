@@ -428,7 +428,7 @@ node "$skill/cleanup-report.mjs" delivery src "$evidence"
 node "$skill/cleanup-report.mjs" delivery --verify-ruff "$ruffBin" src "$evidence" --complexity "$pairDir" --index
 ```
 
-Deliver only when ready is true. Read paired counts in metrics.summary and the tool, threshold and policy in metrics.basis. Production and tests stay separate. Missing groups are unknown. Additions, removals and renames appear in metrics.changes. For stale metrics, target differences or failed final checks, inspect gaps, binding.rerun and metrics.retest. Preview runs no project commands. Use the existing draft flow for configured commitlint checks. Preview never commits or rewrites records. If tracked files use external Git filters, preview stops before computing differences.
+Deliver only when ready is true. Read paired counts in metrics.summary and the tool, threshold and policy in metrics.basis. Production and tests stay separate. Missing groups are unknown. Additions, removals and renames appear in metrics.changes. For stale metrics, target differences or failed final checks, inspect gaps, binding.rerun and metrics.retest. Preview is read-only by default. If the project requires commitlint, add `--commitlint` to either command only after trusting the local tool and project configuration. This runs local code with the complete draft on stdin. A missing, skipped or failed check blocks delivery. Nothing is installed or committed automatically. If tracked files use external Git filters, preview stops before computing differences.
 
 **Verify duplication results**
 
