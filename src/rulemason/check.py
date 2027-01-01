@@ -1399,12 +1399,14 @@ def confirmed_commands(text: str) -> dict[str, list[str]] | None:
     for m in re.finditer(r"^\|\s*([^|\n]+?)\s*\|\s*([^|\n]+?)\s*\|", text, re.M):
         name, cell = m.group(1).strip(), m.group(2).strip()
         if name in CI_GATE_ROWS:
-            commands = [] if "跳过" in cell else re.findall(r"`([^`]+)`", cell)
+            note = re.sub(r"`[^`]*`", "", cell)
+            skip = re.search(r"(?:^|[，,。；;（(])\s*跳过\s*(?:$|[，,。；;）)])", note)
+            commands = [] if skip else re.findall(r"`([^`]+)`", cell)
             rows[name] = [c.strip() for c in commands if c.strip() and not re.fullmatch(r"\S+/", c.strip())]
     return rows or None
 
 
-def ci_missing_gates(root: Path, files: list[str]) -> tuple[list[str], str | None]:
+def ci_missing_gates(root: Path, files: list[str], *, notices: list[str] | None = None) -> tuple[list[str], str | None]:
     """返回 (缺项列表, 替代说明)。
     有 GitHub Actions 工作流时核对命令表与 rulemason check，返回 (缺项列表, None)，缺项可以为空；
     没有工作流但有其他平台 CI 配置时返回 ([], 说明)；
@@ -1422,7 +1424,7 @@ def ci_missing_gates(root: Path, files: list[str]) -> tuple[list[str], str | Non
     if not is_source_repo(root):
         table[f"{NAME} check"] = [f"{NAME} check"]
     heading = None if fallback else re.search(r"命令表[（(]在\s*`([^\n`]+)`\s*下执行", text)
-    return ci_steps.missing_gates(root, workflow_files, table, fallback, heading[1] if heading else "."), None
+    return ci_steps.missing_gates(root, workflow_files, table, fallback, heading[1] if heading else ".", notices), None
 
 
 def ci_version_mismatch(root: Path, files: list[str], sel: Selection) -> list[str]:
@@ -1452,8 +1454,11 @@ def audit(root: Path, files: list[str], sel: Selection, behind: list[str], since
     report.findings.append(("主规格写法", spec_writing(root, files)))
     report.findings.append(("lint 脚本为占位", lint_placeholders(root, files)))
     ci_gates = "CI 缺少的检查"
-    missing_ci, ci_note = ci_missing_gates(root, files)
+    notices: list[str] = []
+    missing_ci, ci_note = ci_missing_gates(root, files, notices=notices)
     report.findings.append((ci_gates, missing_ci))
+    if notices:
+        report.findings.append(("CI 失败处理", list(dict.fromkeys(notices))))
     if ci_note:
         report.notes[ci_gates] = ci_note
     report.findings.append(("CI 钉的版本与记录不一致", ci_version_mismatch(root, files, sel)))

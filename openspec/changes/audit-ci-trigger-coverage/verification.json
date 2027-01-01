@@ -1,0 +1,146 @@
+{
+  "schema": 1,
+  "change": "audit-ci-trigger-coverage",
+  "scope": "audit-ci-trigger-coverage 本地工作区，改前为首轮失败用例，追加复现见验证走查。",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "专项 108 项通过，全量 1553 项通过。隔离项目跨分支报告两项缺口，同分支无缺项，两种配置均保留两条失败处理提示。文件快照不变，退出码 0，next.code 为 fill_project_info。源码库巡检无 CI 缺项和失败处理提示。"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "首轮复现 4 项失败，无限制推送漏覆盖标签、过滤时丢提示、跨行回退和多个原因遗漏。分离范围与命令，按分词结果识别直接回退。复审无阻断，复现 2 项组合误判，改为同时列 Ruff 与回退原因，排除命令替换。"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check . 和 git diff --check 通过。"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate audit-ci-trigger-coverage --strict 通过。"
+    }
+  ],
+  "before": {
+    "count": 18,
+    "failures": [
+      {
+        "id": "test_disjoint_targets[pull_request-branches]",
+        "reason": "按事件合并后不同目标或触发器互相填补",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_disjoint_targets[push-branches]",
+        "reason": "按事件合并后不同目标或触发器互相填补",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_disjoint_targets[push-tags]",
+        "reason": "按事件合并后不同目标或触发器互相填补",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_overlap_and_unrestricted",
+        "reason": "按事件合并后不同目标或触发器互相填补",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_separate_event_families[pull_request_target]",
+        "reason": "按事件合并后不同目标或触发器互相填补",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_separate_event_families[{push: {tags: [v1]}}]",
+        "reason": "按事件合并后不同目标或触发器互相填补",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_uncertain_filters[paths: ['src/**']]",
+        "reason": "没有提示过滤范围无法确认",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_uncertain_filters[branches-ignore: [dev]]",
+        "reason": "没有提示过滤范围无法确认",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_uncertain_filters[branches: ['**/x']]",
+        "reason": "没有提示过滤范围无法确认",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_failure_notice[pytest || true--|| true]",
+        "reason": "缺少单独的失败处理提示入口，初始夹具调整见验证走查",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_failure_notice['pytest || :'--|| :]",
+        "reason": "缺少单独的失败处理提示入口，初始夹具调整见验证走查",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_failure_notice[pytest\\n  continue-on-error: true--continue-on-error]",
+        "reason": "缺少单独的失败处理提示入口，初始夹具调整见验证走查",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_failure_notice[pytest-    continue-on-error: true\\n-continue-on-error]",
+        "reason": "缺少单独的失败处理提示入口，初始夹具调整见验证走查",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_failure_notice[pytest-    continue-on-error: ${{ matrix.experimental }}\\n-无法确认]",
+        "reason": "缺少单独的失败处理提示入口，初始夹具调整见验证走查",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_failure_notice[pytest-    continue-on-error: false\\n-]",
+        "reason": "缺少单独的失败处理提示入口，初始夹具调整见验证走查",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_failure_notice[pytest || exit 1--]",
+        "reason": "缺少单独的失败处理提示入口，初始夹具调整见验证走查",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_failure_notice[pytest\\n- run: echo 'pytest || true'--]",
+        "reason": "缺少单独的失败处理提示入口，初始夹具调整见验证走查",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      },
+      {
+        "id": "test_composite_failure_notice",
+        "reason": "缺少单独的失败处理提示入口，初始夹具调整见验证走查",
+        "rerun": "passed",
+        "evidence": "修复后专项用例和三批合并的全量回归通过。"
+      }
+    ]
+  }
+}

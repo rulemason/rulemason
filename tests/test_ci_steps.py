@@ -3,6 +3,7 @@ from textwrap import indent
 
 import pytest
 
+from rulemason import check
 from rulemason.check import ci_missing_gates
 
 TABLE = "| ruff | `uv run ruff check .` |\n| 测试 | `uv run pytest` |\n"
@@ -197,3 +198,218 @@ def test_case_pattern_inside_substitution_is_not_a_top_level_check(tmp_path):
 @pytest.mark.parametrize("command", ["grep case log", "cat case", "printf case"])
 def test_case_argument_in_substitution_preserves_adjacent_commands(tmp_path, command):
     assert not inspect_ci(tmp_path, workflow(f"- run: value=$({command}) && {ALL}"))
+
+
+@pytest.mark.parametrize("required,run,label", [
+    ("pnpm test", "pytest", "缺少"),
+    ("pnpm test", "pnpm test --filter app", "无法确认"),
+    ("uv run pytest tests/api", "uv run pytest tests/unit", "缺少"),
+    ("pytest tests/api", "pytest tests/api -k smoke", "无法确认"),
+    ("pytest", "pytest --collect-only", "缺少"),
+    ("pytest", "uv run pytest --version", "缺少"),
+    ("pytest", "pytest -q --co", "缺少"),
+    ("pytest", "pytest -h", "缺少"),
+    ("pytest", "pytest -k smoke", "无法确认"),
+    ("pytest", "pytest tests/unit", "无法确认"),
+    ("pytest", "pytest -m slow", "无法确认"),
+    ("pytest", "pytest --ignore=tests/api", "无法确认"),
+    ("pytest", "pytest $ARGS", "无法确认"),
+    ("make test", "pytest tests/unit", "无法确认"),
+    ("uv run pytest", "python -m pytest", ""),
+    ("pytest", "uv run pytest -rs", ""),
+    ("pytest tests/api", "pytest -q tests/api -vv", ""),
+    ("pytest -k smoke", "pytest -k smoke -rs", ""),
+    ("make test", "pytest", ""),
+    ("pnpm test", "pnpm test", ""),
+])
+def test_ci_test_selection(tmp_path, required, run, label):
+    result = inspect_ci(tmp_path, workflow(f"- run: {run}\n- run: rulemason check"), f"| 测试 | `{required}` |")
+    assert result == ([f"PR：{label}测试（命令表：{required}）"] if label else [])
+
+
+@pytest.mark.parametrize("note", ["不允许跳过", "禁止跳过", "不得跳过", "不可跳过"])
+def test_ci_required_note(tmp_path, note):
+    table = f"| 测试 | `pytest`（{note}） |\n| 前端 lint | 无前端，跳过 |"
+    assert inspect_ci(tmp_path, workflow("- run: rulemason check"), table) == ["PR：缺少测试（命令表：pytest）"]
+
+
+@pytest.mark.parametrize("required,run", [
+    ("pytest", "PYTEST_ADDOPTS=--collect-only pytest"),
+    ("pytest", "PYTEST_ADDOPTS='-k smoke' uv run pytest"),
+    ("pytest tests/api", "pytest tests/unit tests/api"),
+    ("pytest tests/api tests/unit", "pytest tests/unit tests/api"),
+])
+def test_ci_indirect_selection(tmp_path, required, run):
+    table = f"| 测试 | `{required}` |"
+    assert inspect_ci(tmp_path, workflow(f"- run: {run}\n- run: rulemason check"), table) == [
+        f"PR：无法确认测试（命令表：{required}）"
+    ]
+
+
+@pytest.mark.parametrize("note,skip", [
+    ("不准跳过", False), ("严禁跳过", False), ("跳过", True), ("无前端，跳过", True),
+    ("跳过，暂无用例", True), ("跳过,暂无用例", True),
+])
+def test_ci_explicit_skip(tmp_path, note, skip):
+    table = f"| 测试 | `pytest`（{note}） |"
+    result = inspect_ci(tmp_path, workflow("- run: rulemason check"), table)
+    assert result == ([] if skip else ["PR：缺少测试（命令表：pytest）"])
+
+
+def split_checks(root, first, second):
+    inspect_ci(root, workflow("- run: ruff check . && rulemason check", first))
+    path = root / ".github/workflows/second.yml"
+    path.write_text(workflow("- run: pytest && rulemason check", second), encoding="utf-8")
+    return ci_missing_gates(root, [".github/workflows/test.yml", ".github/workflows/second.yml"])[0]
+
+
+@pytest.mark.parametrize("event,key", [
+    ("pull_request", "branches"), ("push", "branches"), ("push", "tags"),
+])
+def test_disjoint_targets(tmp_path, event, key):
+    main = f"{{{event}: {{{key}: [main]}}}}"
+    result = split_checks(tmp_path, main, main.replace("main", "dev"))
+    assert len(result) == 2
+    assert any("main" in line and "缺少测试" in line for line in result)
+    assert any("dev" in line and "缺少 ruff" in line for line in result)
+    assert not split_checks(tmp_path, main, main)
+
+
+def test_overlap_and_unrestricted(tmp_path):
+    main = "{pull_request: {branches: [main]}}"
+    result = split_checks(tmp_path, main, main.replace("[main]", "[main, dev]"))
+    assert len(result) == 1 and "dev" in result[0] and "缺少 ruff" in result[0]
+    result = split_checks(tmp_path, "pull_request", main)
+    assert result == ["PR：缺少测试（命令表：uv run pytest）"]
+
+
+@pytest.mark.parametrize("event", [
+    "pull_request_target", "{push: {tags: [v1]}}",
+])
+def test_separate_event_families(tmp_path, event):
+    other = "pull_request" if event == "pull_request_target" else "release"
+    assert len(split_checks(tmp_path, event, other)) == 2
+
+
+@pytest.mark.parametrize("filters", ["paths: ['src/**']", "branches-ignore: [dev]", "branches: ['**/x']"])
+def test_uncertain_filters(tmp_path, filters):
+    result = inspect_ci(tmp_path, workflow("- run: " + ALL, "{pull_request: {" + filters + "}}"))
+    assert result and all("无法确认" in line and "test.yml" in line for line in result)
+
+
+@pytest.mark.parametrize("step,job,reason", [
+    ("pytest || true", "", "|| true"),
+    ("'pytest || :'", "", "|| :"),
+    ("pytest\n  continue-on-error: true", "", "continue-on-error"),
+    ("pytest", "    continue-on-error: true\n", "continue-on-error"),
+    ("pytest", "    continue-on-error: ${{ matrix.experimental }}\n", "无法确认"),
+    ("pytest", "    continue-on-error: false\n", ""),
+    ("pytest || exit 1", "", ""),
+    ("pytest\n- run: echo 'pytest || true'", "", ""),
+])
+def test_failure_notice(tmp_path, step, job, reason):
+    source = workflow("- run: " + step + "\n- run: rulemason check", condition=job)
+    assert inspect_ci(tmp_path, source, "| 测试 | `pytest` |") == []
+    notices = []
+    gaps, _ = ci_missing_gates(tmp_path, [".github/workflows/test.yml"], notices=notices)
+    assert not gaps
+    if reason:
+        assert len(notices) == (2 if job else 1)
+        if job:
+            assert "rulemason check" in notices[1] and "步骤 2" in notices[1]
+        assert all(x in notices[0] for x in ("PR", "test.yml", "test", "步骤 1", "测试", reason))
+    else:
+        assert notices == []
+
+
+def test_composite_failure_notice(tmp_path):
+    action = tmp_path / ".github/actions/local/action.yml"
+    action.parent.mkdir(parents=True)
+    action.write_text("runs: {using: composite, steps: [{run: 'ruff check . --exit-zero'}]}", encoding="utf-8")
+    source = workflow("- uses: ./.github/actions/local\n- run: pytest && rulemason check")
+    assert inspect_ci(tmp_path, source) == []
+    notices = []
+    ci_missing_gates(tmp_path, [".github/workflows/test.yml"], notices=notices)
+    assert len(notices) == 1 and "--exit-zero" in notices[0] and "local" in notices[0]
+
+
+def test_target_prefix(tmp_path):
+    result = split_checks(tmp_path, "{push: {tags: ['v*']}}", "{push: {tags: [v1]}}")
+    assert len(result) == 1 and "v*" in result[0] and "缺少测试" in result[0]
+
+
+def test_failure_notice_in_report(tmp_path):
+    source = workflow("- run: ruff check . --exit-zero\n- run: pytest || true\n- run: rulemason check")
+    assert inspect_ci(tmp_path, source) == []
+    report, _ = check.collect(tmp_path)
+    assert not dict(report.findings)["CI 缺少的检查"]
+    reasons = dict(report.findings)["CI 失败处理"]
+    assert len(reasons) == 2 and "--exit-zero" in reasons[0] and "|| true" in reasons[1]
+
+
+def test_push_includes_filtered_tags(tmp_path):
+    tag = "{push: {tags: [v1]}}"
+    assert split_checks(tmp_path, "push", tag) == ["推送：缺少测试（命令表：uv run pytest）"]
+    assert len(split_checks(tmp_path, "{push: {branches: [main]}}", tag)) == 2
+
+
+@pytest.mark.parametrize("event,step", [
+    ("{pull_request: {paths: ['src/**']}}", "pytest || true"),
+    ("pull_request", "|\n    pytest ||\n      true"),
+    ("pull_request", "pytest || true\n  continue-on-error: true"),
+])
+def test_combined_warning(tmp_path, event, step):
+    inspect_ci(tmp_path, workflow("- run: " + step, event), "| 测试 | `pytest` |")
+    notices = []
+    gaps, _ = ci_missing_gates(tmp_path, [".github/workflows/test.yml"], notices=notices)
+    assert len(notices) == 1 and "|| true" in notices[0]
+    if "paths" in event:
+        assert any("无法确认测试" in gap for gap in gaps)
+    if "continue-on-error" in step:
+        assert "continue-on-error" in notices[0]
+
+
+@pytest.mark.parametrize("command,reasons", [
+    ("ruff check . --exit-zero || true", ("--exit-zero", "|| true")),
+    ('pytest || echo "$(true)" && false', ()),
+])
+def test_failure_evidence_from_direct_command(tmp_path, command, reasons):
+    inspect_ci(tmp_path, workflow("- run: " + command))
+    notices = []
+    ci_missing_gates(tmp_path, [".github/workflows/test.yml"], notices=notices)
+    if reasons:
+        assert len(notices) == 1 and all(reason in notices[0] for reason in reasons)
+    else:
+        assert not notices
+
+
+@pytest.mark.parametrize("required,run,label", [
+    ("tests/api", "tests", ""),
+    ("tests/api", "./tests/api/", ""),
+    ("tests/api/test_order.py::test_buy", "tests/api/test_order.py", ""),
+    ("tests/a.py::TestCart::test_add", "tests/a.py::TestCart", ""),
+    ("tests/api/test_order.py::test_buy", ".", ""),
+    ("tests/api", "tests/api_v2", "缺少"),
+    ("tests/a.py::TestCartExtra", "tests/a.py::TestCart", "缺少"),
+    ("tests", "tests/api", "无法确认"),
+    ("tests/api", "tests -k smoke", "无法确认"),
+    ("tests/api", "tests/*", "无法确认"),
+])
+def test_pytest_target_scope(tmp_path, required, run, label):
+    table = f"| 测试 | `pytest {required}` |"
+    result = inspect_ci(tmp_path, workflow(f"- run: pytest {run}\n- run: rulemason check"), table)
+    assert result == ([f"PR：{label}测试（命令表：pytest {required}）"] if label else [])
+
+
+@pytest.mark.parametrize("required,run,label", [
+    ("test_buy[case]", "test_buy", ""),
+    ("TestCart::test_buy[case::one]", "TestCart::test_buy", ""),
+    ("test_buy", "test_buy[case]", "无法确认"),
+    ("test_buy[one]", "test_buy[two]", "缺少"),
+    ("test_buyer[x]", "test_buy", "缺少"),
+])
+def test_pytest_parametrized_scope(tmp_path, required, run, label):
+    command = f"pytest test_shop.py::{required}"
+    source = workflow(f"- run: pytest test_shop.py::{run}\n- run: rulemason check")
+    result = inspect_ci(tmp_path, source, f"| 测试 | `{command}` |")
+    assert result == ([f"PR：{label}测试（命令表：{command}）"] if label else [])

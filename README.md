@@ -317,6 +317,10 @@ rulemason archive-check --compare "$OUT/before.json"
 
 巡检分别核对已配置的 PR、分支推送和发布流程，读取执行步骤、工作目录及仓库内的组合动作。步骤名称、单纯回显和禁用步骤不算已配置，动态条件或无法解析的脚本需要人工核实。静态检查不执行工作流，实际是否通过要看当次 CI 记录。提示不改变退出码。
 
+测试按命令入口和测试范围核对。只收集用例或查询版本不算执行，局部筛选不能证明全量覆盖。`python -m pytest`、`uv run pytest -rs` 和既有的 `make test` 别名仍可识别。
+
+同一事件按目标分支或标签核对。不同分支不能互补，复杂过滤条件需要人工确认。“CI 失败处理”单列允许失败的任务或步骤、`|| true` 和 Ruff 的 `--exit-zero` 等线索。请对照实际工作流和分支保护设置复核。
+
 把项目的 lint、测试和 `rulemason check` 一起放进 GitHub Actions，并把该 job 设为合并前必须通过。`rulemason` 版本直接从项目 `.rulemason.yaml` 的 `rulemason:` 那一行读取，运行 `rulemason update` 升级后不必再手改工作流，也不会因为谁本机升级了而失败。只有版本号更旧、副本内容相同时，照常以 0 退出。
 
 ```yaml
@@ -432,6 +436,8 @@ node "$skill/cleanup-report.mjs" stats --verify-ruff "$ruffBin" "$base" src --co
 在仓库根运行 `node "$skill/cleanup-report.mjs" references src/util.py helper`。文件相对仓库根，名称限英文字母、数字和下划线，不能以数字开头。可重复传入 `--tests checks`、`--production tests/service` 指定路径，生产优先。保存 head 与 args，换提交后重新检索。
 
 hits 按行列出同文件和外部生产调用线索（sameFile、external）、测试引用（tests）、声明（declarations）及待核实位置（review）。先查 retain 指向的生产调用。review 仍须保留核实。逐项确认实参求值、异常和模块外影响，再记入清理计划。只有用户确认才能删除。
+
+先看 entryPoints，核对根目录 pyproject.toml 中指向候选的脚本入口。localNames 列出其他 Python 模块有本地同名定义的调用，不计入 external。两项均为文本线索。脚本中的简单独立调用也可能列入 sameFile。
 
 仅查该提交的 Git 文本。行内同名、注释与字符串可能误报，跨行、别名、动态注册、裸方法、二进制及未提交改动可能漏报。另查公开契约、配置、外部依赖与刻意保留项。
 

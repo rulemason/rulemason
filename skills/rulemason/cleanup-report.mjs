@@ -1648,15 +1648,120 @@ function referenceHint(path, before, after) {
   return "call";
 }
 
-function referenceKind(row, file, pattern, options) {
-  if (row.text.search(pattern) < 0) return null;
+// 只核对根项目常见的平铺和 src 布局，不从同名文件推断包根。
+function pythonModule(file) {
+  if (!/^(?:[A-Za-z_]\w*\/)*[A-Za-z_]\w*\.py$/u.test(file)) return "";
+  return file.replace(/^src\//u, "").replace(/(?:\/__init__)?\.py$/u, "").replaceAll("/", ".");
+}
+
+function scriptEntries(head, module, name, rows) {
+  const entries = new Set();
+  if (!module || !rows.some(row => row.path === "pyproject.toml")) return entries;
+  const lines = git("cat-file", "blob", head + ":pyproject.toml").split(/\r?\n/u);
+  let scripts = false;
+  for (const [i, line] of lines.entries()) {
+    if (line.trimStart().startsWith("#")) continue;
+    // 复杂 TOML 不作入口证明，避免把多行字符串里的示例当作配置。
+    if (/"""|'''/u.test(line)) break;
+    if (/^\s*\[/u.test(line)) scripts = /^\s*\[project\.(?:gui-)?scripts\]\s*(?:#.*)?$/u.test(line);
+    if (!scripts || line.length > 4096) continue;
+    const match = /^\s*[\w.-]+\s*=\s*(["'])([\w.]+:\w+)\1\s*(?:#.*)?$/u.exec(line);
+    if (match?.[2] === module + ":" + name) entries.add(i + 1);
+  }
+  return entries;
+}
+
+function pythonBindings(rows, module, name) {
+  const bindings = new Map();
+  const rebound = new RegExp("^\\s*" + name + "\\s*=(?!=)", "u");
+  const definition = new RegExp("^(?:async\\s+)?def\\s+" + name + "\\s*\\(", "u");
+  for (const { path, line, text } of rows) {
+    if (!path.endsWith(".py") || text.length > 4096) continue;
+    const imported = /^from\s+([\w.]+)\s+import\s+(\w+)\s*(?:#.*)?$/u.exec(text);
+    let kind;
+    if (definition.test(text)) kind = "localNames";
+    else if (imported && imported[1] === module && imported[2] === name) kind = "external";
+    else if (/^\s*(?:from|import)\s/u.test(text) || rebound.test(text)) kind = "review";
+    else continue;
+    // 多处可能的绑定不推断生效顺序。
+    bindings.set(path, { line, kind: bindings.has(path) ? "review" : kind });
+  }
+  return bindings;
+}
+
+// 只跟踪跨行注释和字符串边界，不解释模板内插或执行脚本。
+function statementLine(line, end) {
+  let last = "";
+  for (let i = 0; i < line.length; i++) {
+    const char = line[i];
+    if (end) {
+      if (end !== "*/" && char === "\\") i++;
+      else if (line.startsWith(end, i)) {
+        i += end.length - 1;
+        end = "";
+      }
+    } else if (line.startsWith("//", i)) break;
+    else if (line.startsWith("/*", i)) {
+      end = "*/";
+      i++;
+    } else if (["'", '"', "`"].includes(char)) {
+      end = char;
+      last = char;
+    } else if (char.trim()) last = char;
+  }
+  // 普通引号只有行末续行才能跨行，正则里的引号不能吞掉后续代码。
+  if ((end === "'" || end === '"') && !line.endsWith("\\")) end = "";
+  return { end, last };
+}
+
+function directStatements(head, file, name) {
+  const direct = new Set();
+  if (!/\.[cm]?js$/u.test(file)) return direct;
+  const body = git("cat-file", "blob", head + ":" + file);
+  const declaration = new RegExp("^(?:export\\s+)?(?:async\\s+)?function\\s+" + name + "\\s*\\(", "u");
+  const call = new RegExp("^\\s*" + name + "\\s*\\([\\w$., \\t]*\\)\\s*;\\s*$", "u");
+  let defined = false;
+  let end = "";
+  let boundary = true;
+  for (const [index, line] of body.split(/\r?\n/u).entries()) {
+    const inside = Boolean(end);
+    const parsed = statementLine(line, end);
+    end = parsed.end;
+    // 纯注释沿用上一行的语句边界，注释前后的接收者仍然有效。
+    if (!parsed.last) continue;
+    if (!inside && declaration.test(line)) defined = true;
+    if (!inside && defined && boundary && line.length <= 4096 && call.test(line)) direct.add(index + 1);
+    boundary = ";{}".includes(parsed.last);
+  }
+  return direct;
+}
+
+function externalHint(row, before, context) {
+  if (!row.path.endsWith(".py")) return context.module ? "review" : "external";
+  // 限定调用保留与模块名一致的线索，不借用本地同名函数的定义。
+  const receiver = /([\w.]+)\.\s*$/u.exec(before);
+  if (receiver) {
+    const module = context.module;
+    return receiver[1] === module || receiver[1] === module.split(".").at(-1) ? "external" : "review";
+  }
+  const binding = context.bindings.get(row.path);
+  return binding && binding.line < row.line ? binding.kind : "review";
+}
+
+function referenceKind(row, file, pattern, options, context) {
+  if (row.path === "pyproject.toml" && context.entries.has(row.line)) return "entryPoints";
   // 压缩产物等超长行只定位，避免逐次切片。
   if (row.text.length > 4096 || fileGroup(row.path, options) !== "supported") return "review";
   if (testFile(row.path, options)) return "tests";
+  if (row.path === file && context.direct.has(row.line)) return "sameFile";
   const matches = [...row.text.matchAll(pattern)];
   const hints = matches.map(match => referenceHint(row.path, row.text.slice(0, match.index),
     row.text.slice(match.index + match[0].length)));
-  if (hints.includes("call")) return row.path === file ? "sameFile" : "external";
+  if (hints.includes("call")) {
+    if (row.path === file) return "sameFile";
+    if (matches.length > 1) return "review";
+    return externalHint(row, row.text.slice(0, matches[0].index), context);
+  }
   return hints.every(hint => hint === "declarations") ? "declarations" : "review";
 }
 
@@ -1672,19 +1777,25 @@ function referenceReport(head, args) {
   if (!metricTree(head, path => path === file).size) throw new Error("提交中缺少候选文件");
 
   // 2. 逐行给出可回查的位置，不输出原文。
-  const hits = { sameFile: [], external: [], tests: [], declarations: [], review: [] };
+  const hits = { sameFile: [], external: [], tests: [], declarations: [], review: [], entryPoints: [], localNames: [] };
   const pattern = new RegExp("(?<![$\\p{ID_Continue}])" + name + "(?![$\\p{ID_Continue}])", "gu");
-  for (const row of referenceLines(head, name)) {
-    const kind = referenceKind(row, file, pattern, scope);
-    if (kind) hits[kind].push({ path: row.path, line: row.line });
+  const rows = referenceLines(head, name).filter(row => row.text.search(pattern) >= 0);
+  const module = pythonModule(file);
+  const context = {
+    module, entries: scriptEntries(head, module, name, rows),
+    bindings: pythonBindings(rows, module, name), direct: directStatements(head, file, name),
+  };
+  for (const row of rows) {
+    const kind = referenceKind(row, file, pattern, scope, context);
+    hits[kind].push({ path: row.path, line: row.line });
   }
   if (!Object.values(hits).some(rows => rows.some(row => row.path === file))) {
     throw new Error("候选文件没有对应标识符");
   }
-  const suggestion = hits.sameFile.length || hits.external.length ? "retain" : "review";
+  const suggestion = hits.entryPoints.length || hits.sameFile.length || hits.external.length ? "retain" : "review";
   return { head, file, name, args: ["references", ...args], scope, hits, suggestion,
     limitations: ["仅检索该提交的全仓文本，不含子模块、二进制和未提交改动，提交变化后重查。",
-      "仅按同名单行形态提示。动态调用、别名、跨行、公开入口、外部依赖及刻意保留项须人工复核，不能据此删除。"] };
+      "入口只核对根项目常见 Python 布局，同名定义与单行调用只是线索。动态调用、别名、跨行、公开入口、外部依赖及刻意保留项须人工复核，不能据此删除。"] };
 }
 
 function queueOptions(args) {
