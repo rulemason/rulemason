@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "change": "verify-complexity-measurement-coverage",
+  "scope": "verify-complexity-measurement-coverage 本地工作区",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "uv run pytest 共 1338 项通过，零跳过，追加审查样例后专项 64 项通过"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "两轮复核，修复规则缺失、异常输入及计数矛盾，无剩余阻断"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check . 通过"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate verify-complexity-measurement-coverage --strict 通过"
+    }
+  ],
+  "before": {
+    "count": 27,
+    "failures": [
+      { "id": "test_legacy_zero_has_no_coverage", "reason": "旧参数空数组被报零", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_ruff_actual_zero", "reason": "旧入口不支持目录，要求两侧参数", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_no_unverified_comparison[empty]", "reason": "旧入口不支持目录，要求两侧参数", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_no_unverified_comparison[missing]", "reason": "旧入口不支持目录，要求两侧参数", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_no_unverified_comparison[extra]", "reason": "旧入口不支持目录，要求两侧参数", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_no_unverified_comparison[duplicate]", "reason": "旧入口不支持目录，要求两侧参数", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_no_unverified_comparison[version]", "reason": "旧入口不支持目录，要求两侧参数", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_no_unverified_comparison[limit]", "reason": "旧入口不支持目录，要求两侧参数", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_no_unverified_comparison[probe]", "reason": "旧入口不支持目录，要求两侧参数", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_no_unverified_comparison[exit]", "reason": "旧入口不支持目录，要求两侧参数", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_no_unverified_comparison[hash]", "reason": "旧入口不支持目录，要求两侧参数", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_no_unverified_comparison[swap]", "reason": "旧入口不支持目录，要求两侧参数", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_no_unverified_comparison[outside]", "reason": "旧入口不支持目录，要求两侧参数", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_no_unverified_comparison[wrong_file]", "reason": "旧入口不支持目录，要求两侧参数", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_no_unverified_comparison[not_run]", "reason": "旧入口不支持目录，要求两侧参数", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_eslint_coverage[ok]", "reason": "旧入口不支持目录，要求两侧参数", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_eslint_coverage[ignored]", "reason": "旧入口不支持目录，要求两侧参数", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_eslint_coverage[duplicate]", "reason": "旧入口不支持目录，要求两侧参数", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_eslint_coverage[absent]", "reason": "旧入口不支持目录，要求两侧参数", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_eslint_coverage[other]", "reason": "旧入口不支持目录，要求两侧参数", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_eslint_coverage[suppressed]", "reason": "旧入口不支持目录，要求两侧参数", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_empty_scope", "reason": "旧入口不支持目录，要求两侧参数", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_diagnostic_failure[missing_rule]", "reason": "带规则名的配置错误误计为零", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_diagnostic_failure[contradiction]", "reason": "文件错误数与明细矛盾仍放行", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_diagnostic_failure[failed_without_files]", "reason": "缺清单时丢失已知退出失败", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_malformed_message[ruff]", "reason": "数组被隐式转换为诊断文本", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_malformed_message[eslint]", "reason": "空消息导致另一侧结果丢失", "rerun": "passed", "evidence": "专项 pytest 通过" }
+    ]
+  }
+}

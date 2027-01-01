@@ -348,6 +348,10 @@ rulemason update            # 刷新项目里的副本和入口：每个项目�
 
 分步清理时，在首次快照前登记总步数 `steps`。中间步骤可用 `stepRequired` 指定必需项，例如 `{"1":["scenario:empty"]}`。省略的中间步骤默认核对全部必需项。当前步只采信本步的验证记录，预登记的后续文件可以暂缺。最终验收仍按 `finalRequired` 核对。
 
+先看 `reviews` 的路径、原因和 blocking。为真时会影响当前推荐，其他待核实项仍须在收尾前复查。已知仓库元数据、许可证和常用锁文件归到 metadata。links 只列路径，不读取目标。未知可执行入口列在 executables，支持的可执行源码仍按语言检查。未知语言和有歧义的模板保留待审。
+
+人工核对确属非生产用途后，逐个追加 `--non-production 文件` 并重新运行。只接受本次扫描内的具体路径，不能用来排除支持的普通源码。文件缺失或工作区模式与索引不一致时先复核。confirmed 记录本次确认，不保存选择。收尾时重传相同参数。生产标记优先于确认和测试标记。查重 comparison.json 两侧可填 tests、production 路径数组，快照与比较沿用生产优先规则。
+
 要核对顺序，在可信仓库根运行 `node "<技能目录>/cleanup-report.mjs" queue [模块…]`。省略模块时按顶层目录或文件分组，显式路径用不重叠的仓库相对路径。用 `--tests 路径` 或 `--production 路径` 校正测试分类，点名测试时加 `--include-tests`。只对抽样为低的模块传 `--low 模块`。收尾用 `--after 路径` 临时排除刚做完的范围，忽略低潜力标签。路径选项可重复。
 
 显式生产范围优先于测试范围。按 `testData`、`resources`、`configuration` 和 `unsupported` 核对测试数据、文档资源、配置模板和未知文件。混入未支持的生产语言时先复核，配置模板和无后缀文件在收尾前核实。HTML 无脚本或只有明确的外链时列入 `noInline`，不读取外链。简单的内联脚本可用 `--frontend` 单独测量，复杂标签或解析失败保留缺口。
@@ -355,6 +359,36 @@ rulemason update            # 刷新项目里的副本和入口：每个项目�
 脚本只读 Git 与工作区，用本机 Ruff 检查 Python，软指标按项目豁免统计 ARG、ERA、BLE、S110、T201。仅在可信环境加 `--frontend` 加载本地 ESLint 测量 JS 和 TS 系列。`softGaps` 单列软指标缺口。其他条件相同时，缺行数的模块排在有行数的模块之后。核对 `gaps`、`uncertain` 和实际生产清单，其他文件类型、查重和抽样需另查。未测显示 `null`，部分测到超标时 `lowerBound` 为真。单独传 `.` 等同省略模块。`coverage` 按范围列出扫描数、生成副本数、支持及未支持的文件数。队列的 `next.code` 为 `review` 时，按路径和原因核对范围、历史或缺测项，再重新诊断。按 `cleanup` 进入计划，按 `commit` 先检查待提交路径，按 `none` 结束本轮。脚本不会安装工具、提交或保存队列。
 
 清理队列和增量审查中，每次 Ruff 调用限时 10 秒。超时会终止进程并标明未测。仅软指标超时时，仍保留已测的复杂度。
+
+**核对复杂度测量范围**
+
+在仓库根运行 `node "<技能目录>/cleanup-report.mjs" stats <基线> <路径…> --complexity <仓库外证据目录>`。每种工具单独建目录，保存 `complexity.json` 和两侧零阈值原始输出 `before.json`、`after.json`。目录格式如下，示例为两侧各测一个文件。
+
+```json
+{
+  "schema": 1,
+  "before": {"tool":"eslint","version":"10.17.0","probeMax":0,"limit":15,"root":"/old","files":["lib/a.js"],"exit":1,"sha256":"<SHA-256>"},
+  "after": {"tool":"eslint","version":"10.17.0","probeMax":0,"limit":15,"root":"/new","files":["lib/a.js"],"exit":0,"sha256":"<SHA-256>"}
+}
+```
+
+填写实际绝对根目录、版本、退出码、预期仓库相对路径及原始字节的 SHA-256 小写十六进制摘要。ESLint 逐文件取 filePath。Ruff 用 `tool=ruff`、`limit=10`，另将两侧同清单的 `ruff check --isolated --show-files -- <文件…>` 原样存为 before.txt 和 after.txt，各自填写 showSha256。先检查标准错误。无对象时不启动工具，存空数组和空清单，Ruff 另存空文本，exit 填 0。
+
+按 measurement 查看两侧。只有 measured 可比较，not_applicable 表示无对象，failed 表示工具失败，unverified 表示证据不足或口径不符。核对 gaps，未测不填零。旧的六个参数仍可回读，不能证明覆盖范围。
+
+**确认指标属于本轮代码**
+
+每次取数后立即在取数的工作区执行下列命令，保存标准输出。两类指标各用独立的仓库外目录。先保存对应侧原始文件和记录，再生成该侧快照。不要用现有代码补录历史快照。
+
+```sh
+node "$skill/cleanup-report.mjs" metric-snapshot "$base" before complexity "$dir" src > "$dir/before.snapshot.json"
+node "$skill/cleanup-report.mjs" metric-snapshot "$base" after complexity "$dir" src > "$dir/after.snapshot.json"
+node "$skill/cleanup-report.mjs" stats "$base" src --complexity "$dir"
+```
+
+将 skill、base、dir 分别设为技能目录、固定起点提交全号、证据目录。两条快照命令分别在改前和改后执行。查重把 complexity 换成 duplicates，复算用 `duplicates "$dir" --base "$base" src`。范围可传多个仓库相对路径，顺序保持相同。改前目标必须与基线提交相同。采集复杂度快照时 root 必须等于取数工作区的物理根目录。改后以当前提交和工作区普通文件为准，包含未跟踪且未忽略的目标。仅核对适用语言，查重另按生产范围筛选。
+
+只在 usable 为真时引用本次改善。binding 中 matched 表示相符，unbound 表示无绑定或不可比，stale 表示失效。根据 changed 与 reasons 在受影响范围重新取数。历史表格及 delta 可离线查看。快照核对文件内容、模式和记录，不能证明执行过程或防止协同篡改。
 
 **复算查重结果**
 

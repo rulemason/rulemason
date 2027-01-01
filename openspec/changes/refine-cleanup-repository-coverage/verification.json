@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "change": "refine-cleanup-repository-coverage",
+  "scope": "refine-cleanup-repository-coverage 本地工作区",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "uv run pytest 共 1382 项通过，零跳过"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "两轮复核，修复链接与源码替换后仍能排除的问题，复审六项通过"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check . 通过"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate refine-cleanup-repository-coverage --strict 通过"
+    }
+  ],
+  "before": {
+    "count": 14,
+    "failures": [
+      { "id": "test_metadata", "reason": "旧队列未单列用途和完整待审路径", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_complete_review", "reason": "旧队列未单列用途和完整待审路径", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_exec_beats_metadata[LICENSE]", "reason": "旧队列未单列用途和完整待审路径", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_exec_beats_metadata[uv.lock]", "reason": "旧队列未单列用途和完整待审路径", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_exec_beats_metadata[.gitignore]", "reason": "旧队列未单列用途和完整待审路径", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_exec_beats_metadata[tool.jsonc]", "reason": "旧队列未单列用途和完整待审路径", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_exec_beats_metadata[docs/README.md]", "reason": "旧队列未单列用途和完整待审路径", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_confirm_once", "reason": "缺少按次确认入口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_symlink_source_gap_and_parent", "reason": "旧队列未单列用途和完整待审路径", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_duplicate_production_override", "reason": "查重未核对生产标记", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_duplicate_invalid_override", "reason": "查重未核对生产标记", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_unknown_name_is_not_metadata", "reason": "旧队列未单列用途和完整待审路径", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_confirmation_rejects_type_change[True]", "reason": "链接换成源码可沿用确认", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_confirmation_rejects_type_change[False]", "reason": "普通源码换成链接可沿用确认", "rerun": "passed", "evidence": "专项与全量 pytest 通过" }
+    ]
+  }
+}
