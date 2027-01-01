@@ -12,7 +12,7 @@
     {
       "id": "tests",
       "status": "passed",
-      "evidence": "CI 和巡检专项 319 项通过。全量按唯一用例分 8 组，收集的 1602 项通过。其间补充的 4 项随最终 CI 专项 146 项通过。隔离接入项目 7 组覆盖查询、筛选、输出和允许失败，文件快照不变，退出码 0，next.code 保持 fill_project_info。仓库工作流无缺项。"
+      "evidence": "CI 和巡检专项 319 项通过。全量按唯一用例分 8 组，收集的 1602 项通过。其间补充的 4 项随最终 CI 专项 146 项通过。隔离接入项目 7 组覆盖查询、筛选、输出和允许失败，文件快照不变，退出码 0，next.code 保持 fill_project_info。仓库工作流无缺项。发布复核另复现 4 项失败。Ruff 多个位置参数按顺序比较，额外或部分路径被误报缺项。修复后 CI 专项 184 项通过，独立审查六项通过。离线安装包验证 16 组巡检样例通过。"
     },
     {
       "id": "review",
@@ -31,7 +31,7 @@
     }
   ],
   "before": {
-    "count": 19,
+    "count": 23,
     "failures": [
       {
         "id": "初测/test_ci_query_is_not_a_check[ruff check . --help]",
@@ -146,6 +146,30 @@
         "reason": "末尾报告重定向被误判为检查范围变动",
         "rerun": "passed",
         "evidence": "审查复跑，CI 专项 146 项通过。"
+      },
+      {
+        "id": "发布复核/test_ruff_multiple_paths[src-src tests-]",
+        "reason": "Ruff 多个位置参数按顺序比较，额外或部分路径被误报缺项",
+        "rerun": "passed",
+        "evidence": "发布复核后 CI 专项 184 项通过。"
+      },
+      {
+        "id": "发布复核/test_ruff_multiple_paths[src tests-tests ./src/-]",
+        "reason": "Ruff 多个位置参数按顺序比较，额外或部分路径被误报缺项",
+        "rerun": "passed",
+        "evidence": "发布复核后 CI 专项 184 项通过。"
+      },
+      {
+        "id": "发布复核/test_ruff_multiple_paths[.-. tests-]",
+        "reason": "Ruff 多个位置参数按顺序比较，额外或部分路径被误报缺项",
+        "rerun": "passed",
+        "evidence": "发布复核后 CI 专项 184 项通过。"
+      },
+      {
+        "id": "发布复核/test_ruff_multiple_paths[src tests-src-\\u65e0\\u6cd5\\u786e\\u8ba4]",
+        "reason": "Ruff 多个位置参数按顺序比较，额外或部分路径被误报缺项",
+        "rerun": "passed",
+        "evidence": "发布复核后 CI 专项 184 项通过。"
       }
     ]
   }

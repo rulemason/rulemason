@@ -154,6 +154,10 @@ def _events(flow: Workflow, file: str) -> set[Scope]:
     return groups
 
 
+def _pytest_entry(tokens: tuple[str, ...]) -> bool:
+    return tokens[:1] == ("pytest",) or tokens == ("make", "test")
+
+
 def _tokens(words: list[str]) -> tuple[tuple[str, ...], PytestEnv | None]:
     """返回去包装的命令与行内环境类别，未赋值或非 pytest 时类别为空。"""
     override = None
@@ -172,7 +176,8 @@ def _tokens(words: list[str]) -> tuple[tuple[str, ...], PytestEnv | None]:
             words = words[1:]
     if words[:2] in (["python", "-m"], ["python3", "-m"]):
         words = words[2:]
-    return tuple(words), override if words[:1] == ["pytest"] else None
+    tokens = tuple(words)
+    return tokens, override if _pytest_entry(tokens) else None
 
 
 def _invocation(tokens: tuple[str, ...], cwd: str, state: State) -> Command:
@@ -321,8 +326,12 @@ def _steps(root: Path, job: Job, parent: State, directory: str, stack: tuple[Pat
             else:
                 continue
             for item in items:
-                if item.tokens[:1] == ("pytest",) and item.pytest_env is None:
-                    item = replace(item, pytest_env=env)
+                if _pytest_entry(item.tokens):
+                    options = item.pytest_env or env
+                    # 不读取 Makefile，不能确定包装命令是否把变量传给 pytest。
+                    if item.tokens == ("make", "test") and options == PytestEnv.QUERY:
+                        options = PytestEnv.UNCERTAIN
+                    item = replace(item, pytest_env=options)
                 reasons = (item.warning, _allow_reason(step), _allow_reason(job))
                 reason = "、".join(dict.fromkeys(r for r in reasons if r))
                 commands.append(replace(item, warning=reason, location=f"{location} {item.location}".strip()))
@@ -419,7 +428,9 @@ def _pytest_target_scope(actual: str, required: str) -> State:
 
 def _test_match(command: Command, expected: Command) -> State:
     words, target = command.tokens, expected.tokens
-    if words[0] != "pytest" or (target[0] != "pytest" and target != ("make", "test")):
+    if words == target == ("make", "test"):
+        return State.UNKNOWN if PytestEnv.UNCERTAIN in (command.pytest_env, expected.pytest_env) else State.PRESENT
+    if words[0] != "pytest" or not _pytest_entry(target):
         if words[:len(target)] != target:
             return State.MISSING
         return State.PRESENT if words == target else State.UNKNOWN
@@ -468,6 +479,21 @@ def _ruff_scope(args: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(scope)
 
 
+def _ruff_match(args: tuple[str, ...], required: tuple[str, ...]) -> State:
+    # 只有简单位置参数可以按路径集合比较，不把选项的值误作额外目录。
+    actual = _ruff_scope(args) or (".",)
+    expected = _ruff_scope(required) or (".",)
+    if actual == expected:
+        return State.PRESENT
+    if any(arg.startswith("-") or not re.fullmatch(r"[\w./-]+", arg) for arg in (*actual, *expected)):
+        return State.UNKNOWN
+    paths = set(map(PurePosixPath, actual))
+    targets = set(map(PurePosixPath, expected))
+    if targets <= paths:
+        return State.PRESENT
+    return State.UNKNOWN if paths & targets else State.MISSING
+
+
 def _check_match(words: tuple[str, ...], target: tuple[str, ...]) -> State:
     # 1. 其他工具仍按命令表前缀识别，不解析第三方脚本。
     prefix = target[:2]
@@ -486,14 +512,8 @@ def _check_match(words: tuple[str, ...], target: tuple[str, ...]) -> State:
     if {"--show-files", "--show-settings"}.intersection(args):
         return State.MISSING
 
-    # 2. 命令表未指定路径时也接受明确的当前目录。筛选和配置差异保留待核实。
-    actual = _ruff_scope(args)
-    expected = _ruff_scope(target[2:])
-    if (actual or (".",)) == (expected or (".",)):
-        return State.PRESENT
-    if any(arg.startswith(("-", "$")) for arg in (*actual, *expected)):
-        return State.UNKNOWN
-    return State.MISSING
+    # 2. 命令表未指定路径时也接受明确的当前目录。
+    return _ruff_match(args, target[2:])
 
 
 def _match(actual: Command, expected: Command, is_test: bool, fragment: bool) -> State:

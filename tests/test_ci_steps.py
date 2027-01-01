@@ -542,3 +542,32 @@ def test_ci_environment_collection_in_dynamic_directory(tmp_path):
     step = "run: pytest\n        working-directory: ${{ matrix.dir }}"
     source = pytest_environment("step", "--co").replace("run: pytest", step)
     assert inspect_ci(tmp_path, source) == ["PR：缺少测试（命令表：uv run pytest）"]
+
+
+@pytest.mark.parametrize("level,options,run,uncertain", [
+    ("workflow", "--co", "make test", True),
+    ("job", "-k only_some", "make test", True),
+    ("step", "--collect-only", "make test", True),
+    ("job", "--co", "PYTEST_ADDOPTS='' make test", False),
+    ("step", "", "PYTEST_ADDOPTS=--co make test", True),
+    ("step", "-rs", "make test", False),
+])
+def test_make_test_environment(tmp_path, level, options, run, uncertain):
+    source = pytest_environment(level, options, run)
+    gaps = inspect_ci(tmp_path, source, "| 测试 | `make test` |")
+    assert gaps == (["PR：无法确认测试（命令表：make test）"] if uncertain else [])
+    report, _ = check.collect(tmp_path)
+    notices = dict(report.findings).get("CI 测试环境", [])
+    assert bool(notices) == uncertain
+    assert "only_some" not in str(notices)
+
+
+@pytest.mark.parametrize("required,actual,label", [
+    ("src", "src tests", ""), ("src tests", "tests ./src/", ""), (".", ". tests", ""),
+    ("src", "src tests --exclude tmp", "无法确认"), ("src", "src $EXTRA", "无法确认"),
+    ("src tests", "src", "无法确认"), ("src", "src_extra", "缺少"),
+])
+def test_ruff_multiple_paths(tmp_path, required, actual, label):
+    table = f"| ruff | `ruff check {required}` |"
+    gaps = inspect_ci(tmp_path, workflow(f"- run: ruff check {actual}\n- run: rulemason check"), table)
+    assert gaps == ([f"PR：{label} ruff（命令表：ruff check {required}）"] if label else [])
