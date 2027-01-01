@@ -406,6 +406,21 @@ async function measurePython(file, source) {
   }
 }
 
+// 只解析地址，不请求资源。路径中的 HTML 实体可能改变协议，保留为未测。
+function externalScript(attrs) {
+  const match = /^\s*src\s*=\s*(?:"([^"]+)"|'([^']+)')\s*$/iu.exec(attrs);
+  if (!match) return false;
+  const src = match[1] ?? match[2];
+  if (/[\s\p{Cc}\\]|^[^?]*&|^[?#]/u.test(src)) return false;
+  try {
+    const url = new URL(src, "https://example.invalid/");
+    return url.protocol === "https:" || url.protocol === "http:";
+  } catch (error) {
+    if (error.code === "ERR_INVALID_URL") return false;
+    throw error;
+  }
+}
+
 // 仅接受边界明确的 script 子集，遇到嵌套、动态模板或不认识的属性就留给人工核对。
 function htmlScripts(file, source) {
   const raw = /<!--[\s\S]*?-->|<(template|textarea|noscript|title|style|xmp|iframe|noembed)\b[^>]*>[\s\S]*?<\/\1\s*>/giu;
@@ -421,7 +436,7 @@ function htmlScripts(file, source) {
     const match = /^([^<>]*)>([\s\S]*?)<\/script\s*>([\s\S]*)$/iu.exec(part);
     if (!match || ambiguous.test(match[3])) return null;
     const [, attrs, body] = match;
-    if (/^\s*src\s*=\s*(?:"[^"]+"|'[^']+')\s*$/iu.test(attrs) && !body.trim()) continue;
+    if (!body.trim() && externalScript(attrs)) continue;
     if (!/^\s*(?:type\s*=\s*(?:"(?:module|text\/javascript)"|'(?:module|text\/javascript)'))?\s*$/iu.test(attrs)) return null;
     if (body.trim()) scripts.push({ file: file + ".js", source: body, sourceType: /module/iu.test(attrs) ? "module" : "script" });
   }

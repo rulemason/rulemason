@@ -115,3 +115,26 @@ def test_raw_element_handler(project, separator):
     assert result["next"]["code"] == "review" and not result["noInline"]
     gap, = result["queue"][0]["gaps"]
     assert gap["file"] == file and gap["reason"]
+
+
+@pytest.mark.parametrize("src", [
+    "data:text/javascript,run()", "JavaScript:run()", "data&colon;text/javascript,run()",
+    "da&#116;a:text/javascript,run()", "blob:opaque", "  ", "https://",
+])
+def test_uncertain_script_source(project, src):
+    file = "web/source.html"
+    write(project, file, f'<script src="{src}"></script>')
+    commit(project)
+    result = inspect(project, "queue", "--frontend")
+    assert not result["noInline"] and result["next"]["code"] == "review"
+    row, = result["queue"]
+    assert row["over"] is None and row["gaps"][0]["file"] == file
+
+
+def test_plain_script_references(project):
+    file = "web/page.html"
+    write(project, file, """<script src="https://example.invalid/a.js?v=1&amp;lang=en"></script>
+        <script src='/js/site.js'></script><script src="../app.js"></script>""")
+    commit(project)
+    result = inspect(project, "queue")
+    assert result["noInline"] == [file] and result["next"]["code"] == "none"

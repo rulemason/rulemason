@@ -12,12 +12,12 @@
     {
       "id": "tests",
       "status": "passed",
-      "evidence": "uv run pytest 共 1267 项通过，零跳过"
+      "evidence": "PR 补充修复后 uv run pytest 共 1316 项通过，零跳过"
     },
     {
       "id": "review",
       "status": "passed",
-      "evidence": "首轮两项阻断均复现并修复，复审无阻断，变量误报修正后全量通过"
+      "evidence": "首轮两项阻断均复现并修复，复审无阻断，变量误报修正后全量通过，脚本地址补充审查六项通过"
     },
     {
       "id": "ruff",
@@ -31,7 +31,7 @@
     }
   ],
   "before": {
-    "count": 15,
+    "count": 22,
     "failures": [
       { "id": "test_test_data_is_separate", "reason": "测试数据或资源触发复核且缺少分类明细", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
       { "id": "test_explicit_priority", "reason": "测试数据或资源触发复核且缺少分类明细", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
@@ -47,7 +47,14 @@
       { "id": "test_inline_script", "reason": "内联超标数缺测", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
       { "id": "test_pending_html", "reason": "仅外链页面的待提交路径丢失", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
       { "id": "test_raw_element_handler", "reason": "嵌入框架的事件属性未保留缺口", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
-      { "id": "test_inline_script_one", "reason": "复审发现普通变量 one 被误作事件属性", "rerun": "passed", "evidence": "专项与全量 pytest 通过" }
+      { "id": "test_inline_script_one", "reason": "复审发现普通变量 one 被误作事件属性", "rerun": "passed", "evidence": "专项与全量 pytest 通过" },
+      { "id": "test_uncertain_script_source[data:text/javascript,run()]", "reason": "待核实的脚本地址被标为普通外链", "rerun": "passed", "evidence": "覆盖分类专项与全量 pytest 通过" },
+      { "id": "test_uncertain_script_source[JavaScript:run()]", "reason": "待核实的脚本地址被标为普通外链", "rerun": "passed", "evidence": "覆盖分类专项与全量 pytest 通过" },
+      { "id": "test_uncertain_script_source[data&colon;text/javascript,run()]", "reason": "待核实的脚本地址被标为普通外链", "rerun": "passed", "evidence": "覆盖分类专项与全量 pytest 通过" },
+      { "id": "test_uncertain_script_source[da&#116;a:text/javascript,run()]", "reason": "待核实的脚本地址被标为普通外链", "rerun": "passed", "evidence": "覆盖分类专项与全量 pytest 通过" },
+      { "id": "test_uncertain_script_source[blob:opaque]", "reason": "待核实的脚本地址被标为普通外链", "rerun": "passed", "evidence": "覆盖分类专项与全量 pytest 通过" },
+      { "id": "test_uncertain_script_source[  ]", "reason": "待核实的脚本地址被标为普通外链", "rerun": "passed", "evidence": "覆盖分类专项与全量 pytest 通过" },
+      { "id": "test_uncertain_script_source[https://]", "reason": "待核实的脚本地址被标为普通外链", "rerun": "passed", "evidence": "覆盖分类专项与全量 pytest 通过" }
     ]
   }
 }
