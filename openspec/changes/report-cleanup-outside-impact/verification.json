@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "change": "report-cleanup-outside-impact",
+  "scope": "report-cleanup-outside-impact 本地工作区",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "第一次全量在审查建议修订时中止。修订后按收集清单分组运行 1483 项，1478 项通过。缺少 ESLint 跳过的 5 项（内联脚本、脚本复杂度、前端探针、相邻调用和基础规则）均用 CI 指定的 ESLint 10.17.0 补跑通过。"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "独立审查首轮无阻断，按建议复用路径校验并补充从范围外移入的旧路径断言，第二轮六项通过。"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check .、Node 语法及差异空白检查通过。"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate report-cleanup-outside-impact --strict 通过。"
+    }
+  ],
+  "before": {
+    "count": 3,
+    "failures": [
+      {
+        "id": "test_outside_impact[impact]",
+        "reason": "缺少 outsideImpact",
+        "rerun": "passed",
+        "evidence": "修订后的专项和全量均通过"
+      },
+      {
+        "id": "test_outside_sources[impact]",
+        "reason": "缺少 outsideImpact",
+        "rerun": "passed",
+        "evidence": "修订后的专项和全量均通过"
+      },
+      {
+        "id": "test_outside_rename[impact]",
+        "reason": "缺少 outsideImpact",
+        "rerun": "passed",
+        "evidence": "修订后的专项和全量均通过"
+      }
+    ]
+  }
+}

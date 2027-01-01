@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "change": "audit-removed-page-keys",
+  "scope": "audit-removed-page-keys 本地工作区",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "最终工作区按收集清单分组运行 1493 项全部通过，零跳过。另跑 evaluations 目录 33 项通过，含文案键 15 项。"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "独立审查六项通过，未发现阻断。Ruff 初查发现测试复杂度 11 超出上限 10，按输入与前提拆分后通过。"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check .、Node 语法及差异空白检查通过。"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate audit-removed-page-keys --strict 通过。"
+    }
+  ],
+  "before": {
+    "count": 1,
+    "failures": [
+      {
+        "id": "evaluations/test_removed_page_keys.py",
+        "reason": "收集时缺少 removed_page_keys 模块",
+        "rerun": "passed",
+        "evidence": "修订后的专项和全量均通过"
+      }
+    ]
+  }
+}

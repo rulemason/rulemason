@@ -419,6 +419,14 @@ Insert `--verify-ruff "$ruffBin"` directly after metric-snapshot on both sides a
 
 Capture before at the base commit. The after commit must lie on a history path from the base to current HEAD. Inspect binding.revalidated for the previous and current commits and still check usable. Inspect differences for added, removed, content and mode changes. Remeasure after a commit change for older evidence, mismatched tools or flags, duplication and frontend results. Staging and draft checks remain separate.
 
+**Review a removal candidate**
+
+Run `node "$skill/cleanup-report.mjs" references src/util.py helper` at the repository root. Supply a relative file and an ASCII identifier (letters, digits and underscores, no leading digit). Repeat `--tests checks` or `--production tests/service` to classify paths. Production takes precedence. Save head and args and repeat after changing commits.
+
+Read sameFile and external for production call hints, tests for test references, declarations for definitions and review for other hits. Keep both retain and review items pending human checks. Inspect argument evaluation, exceptions and outside paths before requesting deletion approval.
+
+The search covers Git text at HEAD. Names, comments and strings can mislead. Check aliases, multiline calls, dynamic registration, public contracts, bare methods, binary files, uncommitted work and external consumers separately.
+
 **Preview cleanup delivery**
 
 Prepare the external plan, runs, snapshots and final/draft.json as for draft. Set evidence to their directory. The first command requires no metrics. The second checks staged content against the original complexity evidence. Omit `--index` for the working tree. Only isolated Ruff verification needs `--verify-ruff`.
@@ -427,6 +435,10 @@ Prepare the external plan, runs, snapshots and final/draft.json as for draft. Se
 node "$skill/cleanup-report.mjs" delivery src "$evidence"
 node "$skill/cleanup-report.mjs" delivery --verify-ruff "$ruffBin" src "$evidence" --complexity "$pairDir" --index
 ```
+
+Read outsideImpact.changed (listed and touched), planned (listed only) and unconfirmed (blocks delivery). Sources can overlap. committed compares the base with HEAD, staged compares HEAD with the index, unstaged compares the index with the worktree, and untracked covers new untracked paths. Use target for the delivery destination.
+
+Add optional notes to baseline/plan.json, e.g. `"outsideNotes":{"lib/query.py":{"module":"lib","reason":"adjust caller","preserve":"query order and exceptions","pending":"check retries"}}`. Missing notes appear as null. Confirm paths in outside separately and review the actual behavior.
 
 Deliver only when ready is true. Read paired counts in metrics.summary and the tool, threshold and policy in metrics.basis. Production and tests stay separate. Missing groups are unknown. Additions, removals and renames appear in metrics.changes. For stale metrics, target differences or failed final checks, inspect gaps, binding.rerun and metrics.retest. Preview is read-only by default. If the project requires commitlint, add `--commitlint` to either command only after trusting the local tool and project configuration. This runs local code with the complete draft on stdin. A missing, skipped or failed check blocks delivery. Nothing is installed or committed automatically. If tracked files use external Git filters, preview stops before computing differences.
 
