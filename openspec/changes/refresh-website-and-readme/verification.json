@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "change": "refresh-website-and-readme",
+  "scope": "refresh-website-and-readme 本地工作区",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "uv run pytest 全部 1435 项通过，零跳过。双语 Chrome 交互通过。"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "独立静态审查两轮，补全语言说明、只读标识和两个反例后六项通过。"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check . 通过。"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate refresh-website-and-readme --strict 通过。"
+    }
+  ],
+  "before": {
+    "count": 3,
+    "failures": [
+      {
+        "id": "test_entry_points[index.html-README.md-/en/]",
+        "reason": "中文官网仍展示 v0.8.54",
+        "rerun": "passed",
+        "evidence": "官网专项和全量 pytest 通过"
+      },
+      {
+        "id": "test_entry_points[en/index.html-README.en.md-/]",
+        "reason": "英文官网仍展示 v0.8.54",
+        "rerun": "passed",
+        "evidence": "官网专项和全量 pytest 通过"
+      },
+      {
+        "id": "test_language_parity",
+        "reason": "仅有一个安装命令的复制入口",
+        "rerun": "passed",
+        "evidence": "官网专项和全量 pytest 通过"
+      }
+    ]
+  }
+}

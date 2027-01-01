@@ -1,34 +1,12 @@
-<p align="center">
-<img alt="rulemason: AI writes code, and it follows the rules" src="https://raw.githubusercontent.com/rulemason/rulemason/main/docs/assets/banner.gif" width="100%">
-</p>
+[![rulemason: AI-written code. Human-readable.](https://raw.githubusercontent.com/rulemason/rulemason/main/docs/assets/banner-en.gif)](https://rulemason.com/en/)
 
 # rulemason
 
 **AI-written code that reads like a person wrote it.**
 
-[中文](https://github.com/rulemason/rulemason/blob/main/README.md) · English
+[Website](https://rulemason.com/en/) · [中文](https://github.com/rulemason/rulemason/blob/main/README.md) · English · [Releases](https://github.com/rulemason/rulemason/releases)
 
-> **Language note:** the command-line output, the generated rules, and the skill text are written in Chinese. This page translates the [Chinese README](https://github.com/rulemason/rulemason/blob/main/README.md). rulemason works best if you can read that output, or are willing to read it through a translator.
-
-<!-- TODO R2: same-task before/after recording, plus measured counts (lines, duplicate blocks, dead code). Do not publish numbers until measured. -->
-
-Writing code with AI is fast. The hard part comes months later. Features pile up, and the code gets harder to follow: the same logic is copied several times, functions and parameters nobody calls stay where they are, and “we might need this later” adds another layer of abstraction. In the end even the engineers struggle to read it. It no longer looks like code a person wrote. Bugs are hard to trace, and the result is awkward to turn into material you would show someone else.
-
-**rulemason is a set of rules for AI coding tools, plus a checkpoint after every change.** It supports Claude Code, Cursor, Codex, OpenCode, and Antigravity. The rules live in the project, and the AI follows them when it writes plans, code, and docs. After a file is edited, a post-edit hook runs fast local checks (ruff, ESLint, CJK typography, and prose-hygiene hints). At the end of a change, the checkpoints have the AI simplify the change, ask an independent reviewer to read it, then run lint and tests. The change is done when those pass.
-
-### Why I built it
-
-I use AI to write code, and also to write PRDs, plans, and copy. As a project gains features, the code grows, the syntax gets more complicated, and even engineers have trouble understanding it. It stops looking like something a person wrote. Redundant code, duplication, and dead code keep increasing.
-
-So I wrote these rules to constrain the AI: keep the code concise, the logic simple and easy to follow, and debugging straightforward. That also makes it easier to prepare materials for software copyright registration (软著) and patents. rulemason does not decide whether an application is approved.
-
-### What you get
-
-- **Less code.** After each change, the AI first removes duplication, dead code, extra abstraction, and roundabout logic in that change. The requirements and the observable behavior stay the same.
-- **Logic you can read.** Nine writing rules. Examples: the first line of each file says what the file is for, the main flow is commented step by step, logic that appears a second time is extracted into a function, and unused parameters and functions are not left behind. Python is checked with ruff. React is checked with ESLint.
-- **Easier debugging.** Errors are not swallowed inside the program; only the outermost layer handles them. Before fixing a bug, reproduce it and find the cause. Before saying it is fixed, the verification command has to have been run in that same turn.
-- **Docs are constrained too.** PRDs, plans, and specs have a fixed shape: state what this change will not do, write down the rejected alternative for each decision, pair each risk with a mitigation, and say how a rollout rolls back. The prose-hygiene rule ships five writing principles and three fact-preserving before/after examples. Chinese typography and stock phrases can be checked with a command or post-edit hook.
-- **Code you can hand to someone.** The structure is clear, the comments are in place, and each change keeps a check record. That saves time when you prepare a 软著 or patent filing. rulemason only looks after code and doc quality. It does not guarantee that any application will be approved.
+The CLI output, generated rules and skill text are written in Chinese.
 
 [![PyPI](https://img.shields.io/pypi/v/rulemason)](https://pypi.org/project/rulemason/)
 [![CI](https://github.com/rulemason/rulemason/actions/workflows/ci.yml/badge.svg)](https://github.com/rulemason/rulemason/actions/workflows/ci.yml)
@@ -36,6 +14,27 @@ So I wrote these rules to constrain the AI: keep the code concise, the logic sim
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/rulemason/rulemason/blob/main/LICENSE)
 
 [Three steps](#three-steps) · [With and without](#with-and-without) · [How it works](#how-it-works) · [One real cleanup](#one-real-cleanup) · [FAQ](#faq)
+
+Keep coding rules, post-edit checks and review steps in the repository. Claude Code, Cursor, Codex, OpenCode and Antigravity can share them. You choose the project constraints and test commands.
+
+## Choose your task
+
+Install with `uv tool install rulemason` or upgrade with `uv tool upgrade rulemason`. Run the terminal commands below from the project root.
+
+| Task | Where to start | Next step |
+| --- | --- | --- |
+| Set up a project | Terminal · `rulemason init --plan` | Run `rulemason init`, choose tools and confirm the files. Then use `/rulemason` in your AI tool. |
+| Check a project (read-only) | Terminal · `rulemason check` | Review the rules and entry points. In CI, read `next.code` from `rulemason check --json`. |
+| Refresh copies | Terminal · `rulemason update --dry-run` | Review the plan, run `rulemason update`, then check again. |
+| Clean up existing code | AI tool · `/rulemason cleanup` | Omit the module for a read-only diagnosis. Select a module, confirm the plan and commit the result yourself. |
+
+### Read a cleanup report
+
+Simplifying a test should leave the production count unchanged. Explore the [0.8.69 examples](https://rulemason.com/en/#cleanup). Check `productionUsable`, separate tests from production and compare only paired files when the file list changes. Only explicitly verified isolated Ruff results can carry over to a later commit. See [Advanced](#advanced) for the measurement procedure.
+
+### What you get
+
+Configured post-edit hooks check files by type. At handoff, the AI follows the project checkpoints to simplify changes, request an independent review and run lint and tests. Setup leaves commits and pushes to you.
 
 ## Three steps
 
@@ -67,6 +66,10 @@ After that, develop as usual. On the OpenSpec path the AI runs the checkpoints f
 `init` writes only the files in the plan. It does not commit or push. At the end it prints the `check` result, the files it changed, anything you still have to handle, and the next step.
 
 <!-- TODO: measure the time from install to the first apply. Do not publish a duration until measured. -->
+
+### Why I built it
+
+I use AI to write code, plans, PRDs and copy. As projects grew, duplication and dead code made them harder to understand. I built rulemason to keep AI-written code concise, easy to follow and easier to debug.
 
 ## With and without
 
@@ -198,11 +201,11 @@ Behavior tests: 4 lock tests were added on the untouched module, and 16 passed; 
 
 The motion image is an 82-second contrast animation, not a screen recording. The link opens the full MP4 in the repo.
 
-![The same check was written twice; after the cleanup it lives in one function](docs/assets/case-access-before-after.png)
+![The same check was written twice; after the cleanup it lives in one function](https://raw.githubusercontent.com/rulemason/rulemason/main/docs/assets/case-access-before-after.png)
 
-[![82-second contrast animation, not a screen recording](docs/assets/case-access-contrast.gif)](docs/assets/case-access-contrast.mp4)
+[![82-second contrast animation, not a screen recording](https://raw.githubusercontent.com/rulemason/rulemason/main/docs/assets/case-access-contrast.gif)](https://raw.githubusercontent.com/rulemason/rulemason/main/docs/assets/case-access-contrast.mp4)
 
-![Recorded results: behavior tests 16 to 16, 101 passed without a database, 101 passed and 145 skipped overall, ruff at 0, lines 120 to 130](docs/assets/case-access-verification.png)
+![Recorded results: behavior tests 16 to 16, 101 passed without a database, 101 passed and 145 skipped overall, ruff at 0, lines 120 to 130](https://raw.githubusercontent.com/rulemason/rulemason/main/docs/assets/case-access-verification.png)
 
 ## Optional: judge plans and copy with Jev
 
@@ -273,6 +276,9 @@ No, and it does not guarantee that any application will be approved. What it can
 
 | When | Command |
 |---|---|
+| Preview setup | `rulemason init --plan` |
+| Preview an update | `rulemason update --dry-run` |
+| Read check results in CI | `rulemason check --json` |
 | First time in a project, or to add or remove AI tools | `rulemason init` |
 | After an upgrade, to fill in missing config, or to restore an edited copy | `rulemason update` |
 | See the current state and the next step; also for CI | `rulemason check` |
