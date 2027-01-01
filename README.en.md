@@ -340,6 +340,10 @@ To clear what remains, run `/rulemason cleanup`. With no module name it only dia
 
 Record `steps` before taking the first snapshot. For intermediate steps, use `stepRequired` to specify a subset, for example `{"1":["scenario:empty"]}`. Omitted steps require all checks. Only records from the current step count toward that step. Later files can remain pending. Final acceptance still uses `finalRequired`.
 
+Inspect reviews for paths, reasons and blocking. Blocking items affect the current recommendation. Check the rest before closing. Known metadata, licenses and common lockfiles appear under metadata. Links are listed without reading their targets. Unknown executable entry points appear in executables. Supported executable sources still use the language checks. Unknown languages and ambiguous templates remain visible for review.
+
+After confirming non-production use, repeat `--non-production file` for individual scanned paths and rerun. Supported regular source files cannot be excluded this way. Review missing files or differences between worktree and index modes first. Confirmations appear in confirmed for this invocation only. Pass the same flags when closing. Production overrides confirmation and test classification. The optional tests and production path arrays on both sides of comparison.json use the same priority for duplication comparisons and snapshots.
+
 To check the order, run `node "<skill directory>/cleanup-report.mjs" queue [modules…]` from a trusted repository root. Pass non-overlapping relative paths or omit them to group by top-level directory or file. Override test detection with `--tests path` or `--production path`. Use `--include-tests` for requested tests. Pass `--low module` only after sampling. At finish, `--after path` excludes the completed scope for this run and ignores low ratings. Path options are repeatable.
 
 Explicit production paths override test paths. Inspect `testData`, `resources`, `configuration` and `unsupported` separately. Review unsupported production languages first and check configuration, templates and extensionless files before finishing. HTML with no script or only simple external references appears in `noInline`. The probe never follows links. Use `--frontend` for simple inline scripts. Ambiguous tags and parse errors remain gaps.
@@ -347,6 +351,36 @@ Explicit production paths override test paths. Inspect `testData`, `resources`, 
 The script reads Git and the working tree. Local Ruff checks Python and respects project exemptions for ARG, ERA, BLE, S110 and T201 counts. Only enable `--frontend` in a trusted environment to load local ESLint for JS and TS variants. See `softGaps` for missing soft metrics. With all else equal, modules with unknown line counts follow those with known counts. Check `gaps`, `uncertain` and production coverage. Review other file types, duplication and samples separately. Missing counts are `null`. A positive partial count sets `lowerBound`. Passing `.` alone is equivalent to omitting modules. For each scope, `coverage` counts scanned files, generated copies, supported files and unsupported files. When the queue returns `next.code` of `review`, use the path and reason to check the scope, history or missing measurements before rerunning. Otherwise use `next.code` to plan cleanup (`cleanup`), review pending paths (`commit`) or finish (`none`). The script never installs tools, commits changes or saves a queue.
 
 Each Ruff call in the cleanup queue and incremental review has a 10-second limit. Timeouts stop the process and flag missing measurements. A soft metric timeout preserves measured complexity.
+
+**Check complexity coverage**
+
+Run `node "<skill directory>/cleanup-report.mjs" stats <base> <paths…> --complexity <external directory>`. Use a separate directory per tool. Save both raw zero-threshold outputs as before.json and after.json, with complexity.json as follows.
+
+```json
+{
+  "schema": 1,
+  "before": {"tool":"eslint","version":"10.17.0","probeMax":0,"limit":15,"root":"/old","files":["lib/a.js"],"exit":1,"sha256":"<SHA-256>"},
+  "after": {"tool":"eslint","version":"10.17.0","probeMax":0,"limit":15,"root":"/new","files":["lib/a.js"],"exit":0,"sha256":"<SHA-256>"}
+}
+```
+
+Supply the actual absolute roots, versions, exit codes, expected repository-relative files and lowercase SHA-256 hex digests of the original bytes. ESLint coverage comes from filePath. For Ruff set tool to ruff and limit to 10. Also save raw `ruff check --isolated --show-files -- <files…>` output for each side as before.txt and after.txt, with its digest in showSha256. Check stderr. For no input, skip execution and use empty arrays, empty Ruff listings and exit 0.
+
+Inspect measurement and gaps. Only measured results are comparable. Other states are not_applicable (empty), failed (tool failure) and unverified (missing evidence or inconsistent settings). The six legacy arguments still replay records without verifying coverage.
+
+**Check which code the results describe**
+
+Save each snapshot in the measuring worktree immediately after saving the raw output and the corresponding side of the record. Use a separate external directory per metric. Never reconstruct a past snapshot from today's files.
+
+```sh
+node "$skill/cleanup-report.mjs" metric-snapshot "$base" before complexity "$dir" src > "$dir/before.snapshot.json"
+node "$skill/cleanup-report.mjs" metric-snapshot "$base" after complexity "$dir" src > "$dir/after.snapshot.json"
+node "$skill/cleanup-report.mjs" stats "$base" src --complexity "$dir"
+```
+
+Set skill to the skill directory, base to the fixed starting commit ID and dir to the evidence directory. Run the first command before changes and the second afterwards. For duplication use duplicates in both snapshots and compare with `duplicates "$dir" --base "$base" src`. Supply the same ordered repository paths. Before files must match the base commit. The complexity root must match the physical worktree root at capture time. After files cover the current HEAD and regular worktree targets including non-ignored untracked files. The tool determines the relevant languages. Duplication also filters for production files.
+
+Only cite a current improvement when usable is true. Check binding for matched, unbound (missing or incomparable) or stale. Use changed and reasons to rerun affected measurements. Tables and delta remain available for historical inspection. Snapshots check file content, modes and records. They cannot prove execution or detect coordinated tampering.
 
 **Verify duplication results**
 

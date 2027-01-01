@@ -5,15 +5,17 @@ import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+export class DiagnosticError extends Error {}
+
 function relativeFile(root, filename) {
   // 存下的 JSON 可以拿到另一种操作系统复算，按取数时的根路径解释。
   const paths = /^(?:[a-z]:[\\/]|\\\\)/iu.test(root) ? path.win32 : path.posix;
   if (!paths.isAbsolute(root) || typeof filename !== "string" || !paths.isAbsolute(filename)) {
-    throw new Error("lint 输出缺少文件的绝对路径");
+    throw new DiagnosticError("lint 输出缺少文件的绝对路径");
   }
   const rel = paths.relative(root, filename);
   if (!rel || rel === ".." || rel.startsWith(".." + paths.sep) || paths.isAbsolute(rel)) {
-    throw new Error("文件位于所给仓库根以外：" + filename);
+    throw new DiagnosticError("文件位于所给仓库根以外：" + filename);
   }
   return rel.split(paths.sep).join("/");
 }
@@ -21,25 +23,26 @@ function relativeFile(root, filename) {
 function record(file, name, line, value) {
   const score = Number(value);
   if (!Number.isSafeInteger(line) || line < 1 || !Number.isSafeInteger(score) || score < 1) {
-    throw new Error(file + "：无效的行号或复杂度");
+    throw new DiagnosticError(file + "：无效的行号或复杂度");
   }
   return { file, name, line, score };
 }
 
 function ruffRecords(root, entries) {
   return entries.map(entry => {
-    const match = /^`([^`]+)` is too complex \((\d+) > 0\)$/u.exec(entry.message);
-    if (entry.code !== "C901" || !match) {
-      throw new Error("需要零阈值 C901 输出：" + entry.message);
+    if (typeof entry?.message !== "string") throw new DiagnosticError("Ruff 诊断消息无效");
+    const match = /^`([^`]+)` is too complex \((\d+) > 0\)$/u.exec(entry?.message);
+    if (entry?.code !== "C901" || !match) {
+      throw new DiagnosticError("需要零阈值 C901 输出：" + entry?.message);
     }
     return record(relativeFile(root, entry.filename), match[1], entry.location?.row, match[2]);
   });
 }
 
 function eslintRecord(file, entry) {
-  const match = /^(.+) has a complexity of (\d+)\. Maximum allowed is 0\.$/su.exec(entry.message);
+  const match = /^(.+) has a complexity of (\d+)\. Maximum allowed is 0\.$/su.exec(entry?.message);
   if (!match) {
-    throw new Error(file + "：无法识别零阈值 complexity 告警：" + entry.message);
+    throw new DiagnosticError(file + "：无法识别零阈值 complexity 告警：" + entry?.message);
   }
   // ESLint 给具名方法加引号，私有方法带 #；其余无名回调只按行定位。
   const label = match[1];
@@ -52,16 +55,17 @@ function eslintRecord(file, entry) {
 function eslintRecords(root, entries) {
   const seen = new Set();
   return entries.flatMap(entry => {
-    const file = relativeFile(root, entry.filePath);
-    if (seen.has(file)) throw new Error("文件重复：" + file);
+    const file = relativeFile(root, entry?.filePath);
+    if (seen.has(file)) throw new DiagnosticError("文件重复：" + file);
     seen.add(file);
     if (!Array.isArray(entry.messages) || !Array.isArray(entry.suppressedMessages)) {
-      throw new Error(file + "：ESLint 输出缺少消息列表");
+      throw new DiagnosticError(file + "：ESLint 输出缺少消息列表");
     }
     const rows = [];
     for (const msg of [...entry.messages, ...entry.suppressedMessages]) {
-      if (typeof msg.message !== "string" || msg.fatal || (!msg.ruleId && /ignored|no matching configuration|parsing error/iu.test(msg.message))) {
-        throw new Error(file + "：" + msg.message);
+      if (typeof msg?.message !== "string") throw new DiagnosticError(file + "：ESLint 诊断消息无效");
+      if (msg.fatal || (!msg.ruleId && /ignored|no matching configuration|parsing error/iu.test(msg.message))) {
+        throw new DiagnosticError(file + "：" + msg.message);
       }
       if (msg.ruleId === "complexity") rows.push(eslintRecord(file, msg));
     }
@@ -72,10 +76,10 @@ function eslintRecords(root, entries) {
 function readSide(side, tool, root, input) {
   try {
     const entries = JSON.parse(readFileSync(input, "utf8"));
-    if (!Array.isArray(entries)) throw new Error("lint JSON 应为数组");
+    if (!Array.isArray(entries)) throw new DiagnosticError("lint JSON 应为数组");
     return tool === "ruff" ? ruffRecords(root, entries) : eslintRecords(root, entries);
   } catch (error) {
-    throw new Error(side + " " + input + "：" + error.message, { cause: error });
+    throw new DiagnosticError(side + " " + input + "：" + error.message, { cause: error });
   }
 }
 
@@ -131,18 +135,75 @@ function summary(side, rows, threshold) {
   return tableRow([side, max || "无", above, equal, branches]);
 }
 
-function report(args) {
+// 报表与统计入口共用同一套解析和配对逻辑，清单与告警分别核对。
+function measuredPaths(tool, root, entries, listing) {
+  if (tool === "eslint") return entries.map(row => relativeFile(root, row.filePath));
+  const lines = listing.split(/\r?\n/u);
+  if (lines.at(-1) === "") lines.pop();
+  return lines.map(filename => relativeFile(root, filename));
+}
+
+function checkEslintCounts(row) {
+  const errors = row.messages.filter(msg => msg.severity === 2).length;
+  const warnings = row.messages.length - errors;
+  for (const [key, value] of [["errorCount", errors], ["warningCount", warnings], ["fatalErrorCount", 0]]) {
+    if (key in row && row[key] !== value) throw new DiagnosticError(row.filePath + " " + key + " 与诊断不符");
+  }
+  for (const msg of [...row.messages, ...row.suppressedMessages]) {
+    if (!msg.ruleId || /Definition for rule .+ was not found/iu.test(msg.message)) {
+      throw new DiagnosticError(row.filePath + " 存在未测或配置错误");
+    }
+  }
+  return errors;
+}
+
+function checkDiagnostics(tool, entries, exit) {
+  if (tool === "ruff") {
+    if (exit !== Number(entries.length > 0)) throw new DiagnosticError("Ruff 退出码与诊断矛盾");
+    return;
+  }
+  const errors = entries.map(checkEslintCounts).some(Boolean);
+  if (exit !== Number(errors)) throw new DiagnosticError("ESLint 退出码与错误不符");
+}
+
+export function measureCoverage(run, files, entries, listing) {
+  const { tool, root, exit } = run;
+  if (!Array.isArray(entries)) throw new DiagnosticError("需要原始诊断数组");
+  if (!path.posix.isAbsolute(root) && !path.win32.isAbsolute(root)) throw new DiagnosticError("需要绝对根路径");
+  const rows = tool === "ruff" ? ruffRecords(root, entries) : eslintRecords(root, entries);
+  checkDiagnostics(tool, entries, exit);
+  const actual = measuredPaths(tool, root, entries, listing);
+  const expected = new Set(files);
+  const seen = new Set();
+  for (const file of actual) {
+    if (!expected.has(file) || seen.has(file)) throw new DiagnosticError("实测文件多出或重复 " + file);
+    seen.add(file);
+  }
+  const missing = files.filter(file => !seen.has(file));
+  if (missing.length) throw new DiagnosticError("漏测 " + missing.join("、"));
+  for (const row of rows) {
+    if (!seen.has(row.file)) throw new DiagnosticError("诊断超出实测范围 " + row.file);
+  }
+  return rows;
+}
+
+export function legacyReport(args, omitEmpty = false) {
   // 1. 两侧均读取成功后才生成输出，避免截断的汇报被误用。
   const [tool, limit, oldRoot, oldJson, newRoot, newJson] = args;
   const threshold = Number(limit);
   if (args.length !== 6 || !["eslint", "ruff"].includes(tool) || !limit?.trim()
       || !Number.isSafeInteger(threshold) || threshold < 0) {
-    throw new Error("用法：node complexity-report.mjs <ruff|eslint> <报告阈值> <改前根> <改前.json> <改后根> <改后.json>");
+    throw new DiagnosticError("用法：node complexity-report.mjs <ruff|eslint> <报告阈值> <改前根> <改前.json> <改后根> <改后.json>");
   }
   const before = readSide("改前", tool, oldRoot, oldJson);
   const after = readSide("改后", tool, newRoot, newJson);
 
   // 2. 按侧汇总，再列出来源位置与配对结果。
+  if (omitEmpty && !before.length && !after.length) return null;
+  return "旧输入未核实覆盖范围，表内仅统计收到的记录。\n\n" + complexityTable(tool, threshold, before, after);
+}
+
+export function complexityTable(tool, threshold, before, after) {
   const lines = ["## " + tool + " 复杂度（报告阈值 " + threshold + "）", "",
     "| 侧 | 最高 | 超过阈值 | 等于阈值 | 分支合计 |", "| --- | ---: | ---: | ---: | ---: |",
     summary("改前", before, threshold), summary("改后", after, threshold), "",
@@ -530,7 +591,7 @@ async function changes([tool, value, ref, ...exempt]) {
 if (realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const args = process.argv.slice(2);
-    process.stdout.write(args[0] === "--changes" ? await changes(args.slice(1)) : report(args));
+    process.stdout.write(args[0] === "--changes" ? await changes(args.slice(1)) : legacyReport(args));
   } catch (error) {
     process.stderr.write(error.message + "\n");
     process.exitCode = 1;

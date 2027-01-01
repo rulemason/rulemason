@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 function runGit(args, allowed = [0]) {
@@ -157,17 +156,204 @@ function diff(...refs) {
   return rows;
 }
 
-function complexity(args, gaps) {
-  if (!args.length) {
-    gaps.push("未提供复杂度证据");
-    return null;
+// 指标只核对该工具在指定范围内的目标，声明清单不能反过来决定扫描范围。
+function metricTargets(scope, run) {
+  if (!scope.length || !scope.every(dir => dir === "." || validModule(dir))) throw new InvalidEvidence("指标范围无效");
+  if (["eslint", "ruff"].includes(run.tool)) {
+    const files = metricFiles(run, scope);
+    const suffix = metricSuffix(run.tool);
+    return { files, accepts: path => suffix.test(path) };
   }
-  const script = fileURLToPath(new URL("./complexity-report.mjs", import.meta.url));
-  if (args.length !== 6 || !["ruff", "eslint"].includes(args[0])) throw new Error("需要两侧的复杂度参数");
-  const result = spawnSync(process.execPath, [script, ...args], { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
-  if (result.status === 0) return result.stdout;
-  gaps.push("复杂度未测：" + (result.stderr || result.error?.message || "报告失败"));
-  return null;
+  const { files, ...options } = productionList(run);
+  const accepts = path => fileGroup(path, options) === "supported" && !testFile(path, options)
+    && (run.tool !== "pylint" || path.endsWith(".py"));
+  return { files, accepts };
+}
+
+function metricTree(base, selected) {
+  const files = new Map();
+  for (const row of fields("ls-tree", "-r", "-z", base)) {
+    const split = row.indexOf("\t");
+    const path = row.slice(split + 1);
+    if (!selected(path)) continue;
+    const [mode, type, oid] = row.slice(0, split).split(" ");
+    if (type !== "blob" || !["100644", "100755"].includes(mode)) throw new InvalidEvidence(path + " 基线不是普通文件");
+    files.set(path, { path, mode, oid });
+  }
+  return files;
+}
+
+function metricState({ base, head, scope }, run, side) {
+  const { files, accepts } = metricTargets(scope, run);
+  const selected = path => scope.some(dir => covers(dir, path)) && accepts(path);
+  const entries = side === "before" ? metricTree(base, selected)
+    : snapshotWorktree(snapshotIndex(selected), selected, []);
+  const missing = files.filter(path => !entries.has(path));
+  const expected = new Set(files);
+  const extra = [...entries.keys()].filter(path => !expected.has(path));
+  const record = { schema: 1, side, base, head: side === "before" ? base : head,
+    scope, input: digest(run), files: [...entries.values()] };
+  return { record, entries, changed: [...missing, ...extra] };
+}
+
+function metricContext(head, ref, scope) {
+  const base = git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}").trim();
+  if (!ancestor(base, head)) throw new Error("基线不是当前提交的祖先");
+  return { head, base, scope };
+}
+
+function captureMetric(head, [ref, side, kind, directory, ...scope]) {
+  if (!["before", "after"].includes(side) || !["complexity", "duplicates"].includes(kind)) {
+    throw new Error("用法：metric-snapshot <基线> <before|after> <complexity|duplicates> <证据目录> <路径…>");
+  }
+  const context = metricContext(head, ref, scope);
+  const root = evidenceRoot(directory);
+  const run = readEvidence(root, kind === "complexity" ? "complexity.json" : "comparison.json")[side];
+  const tools = kind === "complexity" ? ["ruff", "eslint"] : Object.keys(detectors);
+  if (!tools.includes(run?.tool)) throw new Error("工具与指标不匹配");
+  if (kind === "complexity" && run.root !== realpathSync(".")) throw new Error("原始报告根与取数目录不同");
+  metricInput(root, side + ".json", run.sha256);
+  if (run.tool === "ruff") metricInput(root, side + ".txt", run.showSha256);
+  const current = metricState(context, run, "after");
+  if (current.changed.length) throw new Error("清单与目标不符：" + current.changed.join("、"));
+  if (side === "after") return current.record;
+  const baseline = metricState(context, run, "before");
+  const changed = changedPaths(baseline.entries, current.entries);
+  if (context.base !== head || changed.length) throw new Error("改前工作区与基线不符：" + changed.join("、"));
+  return baseline.record;
+}
+
+function checkMetricSide(root, side, run, context) {
+  const previous = readEvidence(root, side + ".snapshot.json");
+  const { record, entries, changed } = metricState(context, run, side);
+  for (const key of ["side", "base", "head", "scope", "input"]) {
+    if (JSON.stringify(previous[key]) !== JSON.stringify(record[key])) throw new InvalidEvidence(key + " 不符");
+  }
+  const { files, reason } = fileEntries(previous.files);
+  if (!files) throw new InvalidEvidence(reason);
+  return [...changed, ...changedPaths(files, entries)];
+}
+
+function unbound(reason) {
+  return { usable: false, binding: { status: "unbound", reasons: [reason], changed: [] } };
+}
+
+function bindMetric(root, meta, context, comparable) {
+  if (!comparable) return unbound("两侧没有可比实测值");
+  if (!context) return unbound("未指定基线和范围，仅作历史回读");
+  const reasons = [];
+  const affected = new Set();
+  let status = "matched";
+  for (const side of ["before", "after"]) {
+    try {
+      for (const path of checkMetricSide(root, side, meta[side], context)) affected.add(path);
+    } catch (error) {
+      if (!(error instanceof InvalidEvidence) && !inputError(error)) throw error;
+      if (error.code === "ENOENT" && status !== "stale") status = "unbound";
+      else status = "stale";
+      reasons.push(side + " " + (error.syscall ? "快照或目标不可读" : error.message));
+    }
+  }
+  const changed = [...affected].sort();
+  if (changed.length) {
+    reasons.push("文件内容、模式或范围变化，需要重测");
+    status = "stale";
+  }
+  return { usable: status === "matched", binding: { status, changed, reasons } };
+}
+
+function metricInput(root, name, expected) {
+  const bytes = evidenceBytes(root, name);
+  if (createHash("sha256").update(bytes).digest("hex") !== expected) throw new InvalidEvidence(name + " 摘要不符");
+  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+}
+
+function metricSuffix(tool) {
+  return tool === "ruff" ? /\.pyi?$/iu : /\.(?:[cm]?[jt]s|[jt]sx|html)$/iu;
+}
+
+function metricFiles(run, scope) {
+  if (!Array.isArray(run.files)) throw new InvalidEvidence("缺少预期清单");
+  const files = run.files.map(reportPath).sort();
+  const suffix = metricSuffix(run.tool);
+  if (new Set(files).size !== files.length) throw new InvalidEvidence("清单重复");
+  for (const file of files) {
+    if (!suffix.test(file) || !scope.some(dir => covers(dir, file))) throw new InvalidEvidence("超出语言或统计范围 " + file);
+  }
+  return files;
+}
+
+function measurementSide(root, side, run, scope, engine) {
+  if (Number.isSafeInteger(run?.exit) && ![0, 1].includes(run.exit)) {
+    return { status: "failed", over: null, reason: "工具退出码 " + run.exit };
+  }
+  if (!["eslint", "ruff"].includes(run?.tool) || !cleanLine(run.version) || !cleanLine(run.root)
+      || run.probeMax !== 0 || !Number.isSafeInteger(run.limit) || run.limit < 0) {
+    throw new InvalidEvidence("工具、版本、根目录或阈值未核实");
+  }
+  const files = metricFiles(run, scope);
+  const { tool, version, limit, exit, sha256 } = run;
+  const base = { tool, version, limit, files, sha256, over: null };
+  if (!Number.isSafeInteger(exit)) throw new InvalidEvidence("未记录退出码");
+  const entries = parseRecord(metricInput(root, side + ".json", sha256));
+  const listing = tool === "ruff" ? metricInput(root, side + ".txt", run.showSha256) : null;
+  const rows = engine.measureCoverage(run, files, entries, listing);
+  if (!files.length) return { ...base, status: "not_applicable", reason: "清单为空" };
+  return { ...base, status: "measured", over: rows.filter(row => row.score > limit).length, rows };
+}
+
+function measurementStatus(before, after, gaps) {
+  for (const [label, side] of [["改前", before], ["改后", after]]) {
+    if (side.reason) gaps.push(label + "：" + side.reason);
+  }
+  const status = [before.status, after.status];
+  for (const code of ["failed", "unverified", "not_applicable"]) {
+    if (status.includes(code)) return code;
+  }
+  for (const key of ["tool", "version", "limit", "files"]) {
+    if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) {
+      gaps.push("两侧 " + key + " 不一致");
+      return "unverified";
+    }
+  }
+  return "measured";
+}
+
+async function metricReport(stats, args) {
+  const { gaps, scope } = stats;
+  const engine = await import("./complexity-report.mjs");
+  if (args.length !== 1) {
+    const message = "旧报告缺少覆盖清单，仅供回读";
+    gaps.push(message);
+    stats.measurement = { status: "unverified", reason: message };
+    try {
+      stats.complexity = engine.legacyReport(args, true);
+    } catch (error) {
+      if (!(error instanceof engine.DiagnosticError)) throw error;
+      gaps.push("复杂度未测：" + error.message);
+    }
+    return { ...stats, ...unbound(message) };
+  }
+  const root = evidenceRoot(args[0]);
+  const meta = readEvidence(root, "complexity.json");
+  // 两侧独立处理输入错误，保留另一侧已经核实的数据。
+  function read(side) {
+    try {
+      return measurementSide(root, side, meta[side], scope, engine);
+    } catch (error) {
+      if (error instanceof InvalidEvidence || error instanceof engine.DiagnosticError) {
+        return { status: "unverified", over: null, reason: error.message };
+      }
+      if (!inputError(error)) throw error;
+      return { status: "unverified", over: null, reason: side + " 证据缺失或不可读" };
+    }
+  }
+  const { rows: oldRows, ...before } = read("before");
+  const { rows: newRows, ...after } = read("after");
+  const status = measurementStatus(before, after, gaps);
+  stats.measurement = { status, before, after };
+  if (status === "measured") stats.complexity = engine.complexityTable(before.tool, before.limit, oldRows, newRows);
+  return { ...stats, ...bindMetric(root, meta, stats, status === "measured") };
 }
 
 function layer(name, rows) {
@@ -191,10 +377,9 @@ function sourcesOf(names, layers) {
   return sources;
 }
 
-function statistics(head, ref, scope, metrics) {
+function statistics(head, ref, scope) {
   // 1. 最终差异决定计数，各阶段的差异只标明来源。
-  const base = git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}").trim();
-  if (!ancestor(base, head)) throw new Error("基线不是当前提交的祖先");
+  const { base } = metricContext(head, ref, scope);
   const tracked = new Map(diff(base).map(row => [row.path, row]));
   const untracked = new Set(fields("ls-files", "--others", "--exclude-standard", "-z"));
   const layers = [
@@ -221,7 +406,10 @@ function statistics(head, ref, scope, metrics) {
     if (untracked.has(row.path)) sources.push("未跟踪");
     files.push({ ...row, sources });
   }
-  return { base, head, scope, counts, files, complexity: complexity(metrics, gaps), gaps };
+  const stats = { base, head, scope, counts, files, complexity: null, gaps };
+
+  gaps.push("未提供复杂度证据");
+  return stats;
 }
 
 const groups = ["scenario", "observation", "mutation"];
@@ -256,6 +444,10 @@ function evidenceRoot(directory) {
 
 class InvalidEvidence extends Error {}
 
+function inputError(error) {
+  return error instanceof SyntaxError || error.code === "ERR_ENCODING_INVALID_ENCODED_DATA" || error.syscall;
+}
+
 // JSON.parse 默认只留下最后一个同名字段。按对象核对键，防止后写的状态覆盖失败。
 function parseRecord(data) {
   const value = JSON.parse(data);
@@ -286,7 +478,7 @@ function readEvidence(root, file) {
     if (row?.schema !== 1) throw new Error();
     return row;
   } catch {
-    throw new Error(file + " 格式错误，需要 schema 1 的 JSON");
+    throw new InvalidEvidence(file + " 格式错误，需要 schema 1 的 JSON");
   }
 }
 
@@ -483,7 +675,7 @@ function reportItem(id, sources, history, required, final, incomplete, gaps) {
 function evidence(head, root, plan = loadPlan(root), step = Infinity, target = "worktree") {
   // 1. 从原始提交和运行清单读取事实，先确定统计是否完整。
   const requireFinal = step === Infinity;
-  const stats = statistics(head, plan.base, [plan.scope], []);
+  const stats = statistics(head, plan.base, [plan.scope]);
   const gaps = [];
   if (stats.base !== plan.base) throw new Error("起点必须是提交对象全号");
   const { snapshots, byId } = readRuns(root, plan, step, gaps);
@@ -517,13 +709,13 @@ function regularFile(path) {
     const parts = path.split("/");
     for (let i = 1; i <= parts.length; i++) {
       stat = lstatSync(parts.slice(0, i).join("/"));
-      if (stat.isSymbolicLink()) throw new Error("范围含链接");
+      if (stat.isSymbolicLink()) throw new InvalidEvidence(path + " 范围含链接");
     }
   } catch (error) {
     if (error.code === "ENOENT") return null;
     throw error;
   }
-  if (!stat.isFile()) throw new Error("仅支持普通文件");
+  if (!stat.isFile()) throw new InvalidEvidence(path + " 仅支持普通文件");
   return stat;
 }
 
@@ -618,14 +810,19 @@ function comparePlans(plan, snapshots, current, gaps) {
   return { impacts, planChanges: [...changes.values()] };
 }
 
-function snapshotIndex(selected) {
-  const index = new Map();
+function* indexEntries() {
   for (const line of fields("ls-files", "--stage", "-z")) {
     const split = line.indexOf("\t");
-    const path = line.slice(split + 1);
-    if (!selected(path)) continue;
     const [mode, oid, stage] = line.slice(0, split).split(" ");
-    if (stage !== "0" || !["100644", "100755"].includes(mode)) throw new Error("索引含冲突或不支持的类型");
+    yield { path: line.slice(split + 1), mode, oid, stage };
+  }
+}
+
+function snapshotIndex(selected) {
+  const index = new Map();
+  for (const { path, mode, oid, stage } of indexEntries()) {
+    if (!selected(path)) continue;
+    if (stage !== "0" || !["100644", "100755"].includes(mode)) throw new InvalidEvidence(path + " 索引含冲突或不支持的类型");
     index.set(path, { path, mode, oid });
   }
   return index;
@@ -684,8 +881,13 @@ function snapshotFiles(previous, snapshot) {
       || JSON.stringify(previous.dependencies) !== JSON.stringify(snapshot.dependencies)) {
     return { reason: "范围、依赖不符或缺少验证时摘要" };
   }
+  return fileEntries(previous.files);
+}
+
+function fileEntries(entries) {
+  if (!Array.isArray(entries)) return { reason: "缺少文件摘要" };
   const files = new Map();
-  for (const entry of previous.files) {
+  for (const entry of entries) {
     if (!valid(entry?.path) || files.has(entry.path) || !["100644", "100755"].includes(entry.mode)
         || !cleanLine(entry.oid) || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(entry.oid)) {
       return { reason: "文件摘要无效" };
@@ -940,7 +1142,7 @@ function queueOptions(args) {
   const list = { type: "string", multiple: true, default: [] };
   const flag = { type: "boolean", default: false };
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: {
-    after: list, low: list, tests: list, production: list, "include-tests": flag, frontend: flag,
+    after: list, low: list, tests: list, production: list, "non-production": list, "include-tests": flag, frontend: flag,
   } });
   const paths = [...positionals, ...values.after, ...values.low, ...values.tests, ...values.production];
   if (!paths.every(path => path === "." || validModule(path))) {
@@ -949,7 +1151,9 @@ function queueOptions(args) {
   if (positionals.some((dir, i) => positionals.some((other, j) => i !== j && covers(dir, other)))) {
     throw new Error("队列模块不能重叠");
   }
-  return { ...values, modules: positionals[0] === "." ? [] : positionals.sort() };
+  const confirm = new Set(values["non-production"]);
+  if (![...confirm].every(validModule)) throw new Error("确认非生产用途时需要具体文件");
+  return { ...values, confirm, modes: indexModes(), modules: positionals[0] === "." ? [] : positionals.sort() };
 }
 
 function testFile(file, options) {
@@ -959,27 +1163,81 @@ function testFile(file, options) {
     || /(^|\/)(test_[^/]*|conftest|[^/]+_test)\.pyi?$|\.(?:test|spec)\.[cm]?[jt]sx?$/iu.test(file);
 }
 
+const metadata = new Set([
+  ".gitignore", ".gitattributes", ".gitkeep", ".gitmodules", ".openspec-target",
+  "LICENSE", "LICENCE", "NOTICE", "COPYING", "uv.lock", "yarn.lock", "poetry.lock",
+  "Cargo.lock", "Pipfile.lock", "package-lock.json", "pnpm-lock.yaml", "composer.lock",
+]);
+
+function indexModes() {
+  const modes = new Map();
+  for (const { path, mode, stage } of indexEntries()) {
+    if (stage !== "0") throw new Error("索引冲突：" + path);
+    modes.set(path, mode);
+  }
+  return modes;
+}
+
+// 逐级检查，以免工作区把索引里的目录换成指向仓库外的链接。
+function workingMode(file) {
+  const parts = file.split("/");
+  let stat;
+  for (let i = 1; i <= parts.length; i++) {
+    stat = lstatSync(parts.slice(0, i).join("/"), { throwIfNoEntry: false });
+    if (!stat) return null;
+    if (stat.isSymbolicLink()) return "120000";
+    if (!stat.isDirectory() && i < parts.length) return "other";
+  }
+  if (!stat.isFile()) return "other";
+  return stat.mode & 0o111 ? "100755" : "100644";
+}
+
+function checkConfirmation(file, group, indexed, current) {
+  if (!current || current === "other" || (indexed && indexed !== current)) {
+    throw new Error("文件缺失或类型变化，请重新核对：" + file);
+  }
+  if (current !== "120000" && ["supported", "copies"].includes(group)) {
+    throw new Error("不能排除支持的源码或副本：" + file);
+  }
+}
+
+function queueGroup(file, group, options) {
+  const indexed = options.modes.get(file);
+  const current = workingMode(file);
+  if (options.confirm.delete(file) && !options.production.some(dir => covers(dir, file))) {
+    checkConfirmation(file, group, indexed, current);
+    return "confirmed";
+  }
+  if (current === "120000" || indexed === "120000") return "links";
+  if (current === "other") return "unsupported";
+  if (group === "supported" || group === "copies") return group;
+  if (indexed === "100755" || current === "100755") return "executables";
+  return group;
+}
+
 function fileGroup(file, options) {
   if ([".rulemason", ".agents/skills/rulemason", ".claude/skills/rulemason"].some(dir => covers(dir, file))) {
     return "copies";
   }
   if (/\.(?:pyi?|[cm]?[jt]s|[jt]sx|html|vue|svelte)$/iu.test(file)) return "supported";
   if (options.production.some(dir => covers(dir, file))) return "unsupported";
+  if (metadata.has(file.split("/").at(-1))) return "metadata";
   if (options.tests.some(dir => covers(dir, file))) return "testData";
   if (testFile(file, options) && /\.(?:jsonl?|ya?ml|csv|tsv|txt|xml|snap|toml)$/iu.test(file)) return "testData";
   if (/\.(?:md|rst|txt|png|jpe?g|gif|ico|webp|svg|mp4|webm|woff2?|css)$/iu.test(file)) return "resources";
-  if (/\.(?:jsonl?|ya?ml|toml|ini|cfg|tmpl|j2|tpl|template)$/iu.test(file)) return "configuration";
+  if (/\.(?:json[lc]?|ya?ml|toml|ini|cfg|tmpl|j2|tpl|template)$/iu.test(file)) return "configuration";
   return "unsupported";
 }
 
 function queueModule(file, coverage, options, details) {
   const item = coverage.find(entry => covers(entry.path, file));
   item.scanned++;
-  const group = fileGroup(file, options);
+  const original = fileGroup(file, options);
+  const group = queueGroup(file, original, options);
   item[group]++;
   if (group !== "supported") {
     details[group]?.push(file);
-    return null;
+    if (group !== "links" || original !== "supported") return null;
   }
   const name = item.path === "." ? file.split("/")[0] : item.path;
   if (!validModule(file) || !validModule(name)) throw new Error("队列路径无效");
@@ -987,9 +1245,10 @@ function queueModule(file, coverage, options, details) {
 }
 
 function queueCandidates(records, options) {
-  const details = { unsupported: [], resources: [], configuration: [], testData: [], noInline: [] };
+  const categories = ["unsupported", "resources", "configuration", "testData", "metadata", "links", "executables", "confirmed"];
+  const details = { noInline: [], ...Object.fromEntries(categories.map(key => [key, []])) };
   const coverage = records.scope.map(path => ({
-    path, scanned: 0, copies: 0, unsupported: 0, supported: 0, resources: 0, configuration: 0, testData: 0,
+    path, scanned: 0, copies: 0, supported: 0, ...Object.fromEntries(categories.map(key => [key, 0])),
   }));
   const modules = new Map();
   const tests = [];
@@ -1019,6 +1278,7 @@ function queueCandidates(records, options) {
     if (!modules.has(name)) modules.set(name, []);
     modules.get(name).push(file);
   }
+  if (options.confirm.size) throw new Error("未扫描到确认路径：" + [...options.confirm].join("、"));
   return { modules, coverage, ...details, tests, completed, deferred, excluded, uncertain };
 }
 
@@ -1056,32 +1316,54 @@ function rankQueue(rows) {
     || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
-function coverageGap(first, { coverage, unsupported, configuration }, options) {
-  const remaining = file => !options.after.some(dir => covers(dir, file));
-  for (const { path, scanned, supported } of coverage) {
-    if (!scanned) return { code: "review", path, reason: "范围无候选，请核对路径" };
-    const inScope = file => covers(path, file) && remaining(file);
-    // 混合范围中的无后缀文件保留原推荐顺序，收尾前仍需核实。
-    const unknown = unsupported.find(file => inScope(file) && (!first || !supported
-      || /\.[^/]+$/u.test(file) || options.production.some(dir => covers(dir, file))));
-    if (unknown) return { code: "review", path, reason: unknown + " 未支持，请核对生产范围" };
-    if (!first || !supported) {
-      const config = configuration.find(inScope);
-      if (config) return { code: "review", path, reason: config + " 请核对配置或模板" };
+function scopeReviews(first, details, options) {
+  const reviews = [];
+  const reasons = {
+    links: "链接未跟随，请核对用途", executables: "可执行入口，请核对用途",
+    unsupported: "未支持，请核对生产范围", configuration: "请核对配置或模板",
+  };
+  for (const { path: module, scanned, supported } of details.coverage) {
+    if (!scanned) reviews.push({ module, path: module, reason: "范围无候选，请核对路径", blocking: true });
+    for (const [group, reason] of Object.entries(reasons)) {
+      for (const path of details[group]) {
+        if (!covers(module, path) || options.after.some(dir => covers(dir, path))) continue;
+        const blocking = !first || !supported || requiresReview(path, group, options);
+        reviews.push({ module, path, reason, blocking });
+      }
     }
   }
+  return reviews;
 }
 
-function nextModule(first, details, options) {
-  const gap = coverageGap(first, details, options);
-  if (gap) return gap;
-  const { uncertain } = details;
-  const issue = uncertain.find(row => row.candidate);
-  if (issue) return { code: "review", path: issue.module, reason: issue.path + " " + issue.status };
+function requiresReview(path, group, options) {
+  if (group === "configuration") return /\.(?:tmpl|j2|tpl|template)$/iu.test(path);
+  if (group !== "unsupported") return true;
+  // 混合范围的无后缀文件不影响首个候选，收尾前仍需核实。
+  return /\.[^/]+$/u.test(path) || options.production.some(dir => covers(dir, path));
+}
+
+function queueReviews(ranked, details, options) {
+  const reviews = scopeReviews(ranked[0], details, options);
+  const links = new Set(details.links);
+  for (const item of details.uncertain) {
+    if (item.candidate) reviews.push({ module: item.module, path: item.path, reason: item.status, blocking: true });
+  }
+  for (const row of ranked) {
+    for (const { file, reason } of row.gaps) {
+      if (!links.has(file)) {
+        reviews.push({ module: row.path, path: file, reason, blocking: row === ranked[0] && !row.pending.length });
+      }
+    }
+  }
+  return reviews;
+}
+
+function nextModule(first, reviews) {
+  const issue = reviews.find(item => item.blocking);
+  if (issue) return { code: "review", path: issue.module, reason: issue.path + " " + issue.reason };
   if (!first) return { code: "none" };
-  const { path, pending, gaps } = first;
+  const { path, pending } = first;
   if (pending.length) return { code: "commit", path, paths: pending };
-  if (gaps.length) return { code: "review", path, reason: gaps[0].reason };
   return { code: "cleanup", path, command: "/rulemason cleanup " + path };
 }
 
@@ -1097,7 +1379,9 @@ async function queue(head, args) {
 
   // 2. 仅测候选。已抽样为低也不能跳过未测、超标或带未提交文件的模块。
   const { queueMeter } = await import("./complexity-report.mjs");
-  const measure = queueMeter(options.frontend);
+  const meter = queueMeter(options.frontend);
+  const links = new Set(excluded.links);
+  const measure = file => links.has(file) ? { reason: "链接未跟随", lines: null } : meter(file);
   const clean = [];
   const pending = [];
   const skipped = [];
@@ -1109,7 +1393,8 @@ async function queue(head, args) {
     else clean.push(row);
   }
   const ranked = [...rankQueue(clean), ...rankQueue(pending)];
-  return { head, scope, queue: ranked, ...excluded, skipped, gaps: records.gaps, next: nextModule(ranked[0], excluded, options) };
+  const reviews = queueReviews(ranked, excluded, options);
+  return { head, scope, queue: ranked, ...excluded, skipped, gaps: records.gaps, reviews, next: nextModule(ranked[0], reviews) };
 }
 
 // 查重证据只读原始 JSON。运行范围和配置由记录人声明，不执行证据中的内容。
@@ -1131,13 +1416,18 @@ function checkDetector({ tool, version, params }) {
 
 function reportPath(value) {
   const file = typeof value === "string" ? value.replace(/^\.\//u, "") : "";
-  if (!validModule(file)) throw new InvalidEvidence("查重路径必须是仓库相对路径");
+  if (!validModule(file)) throw new InvalidEvidence("清单路径必须是仓库相对路径");
   return file;
 }
 
-function productionList({ files, tests = [], tool }) {
+function scopeList(items) {
+  if (!Array.isArray(items)) throw new InvalidEvidence("范围需要路径清单");
+  return items.map(path => path === "." ? path : reportPath(path)).sort();
+}
+
+function productionList({ files, tests = [], production = [], tool }) {
   if (!Array.isArray(files) || !files.length || !Array.isArray(tests)) throw new InvalidEvidence("缺少生产清单或测试范围无效");
-  const options = { production: [], tests: tests.map(reportPath).sort() };
+  const options = { production: scopeList(production), tests: scopeList(tests) };
   const paths = files.map(reportPath).sort();
   if (new Set(paths).size !== paths.length) throw new InvalidEvidence("清单路径重复");
   for (const file of paths) {
@@ -1146,7 +1436,7 @@ function productionList({ files, tests = [], tool }) {
     }
     if (tool === "pylint" && !file.endsWith(".py")) throw new InvalidEvidence("Pylint 只核对 Python 生产文件");
   }
-  return { files: paths, tests: options.tests };
+  return { files: paths, ...options };
 }
 
 // jscpd 可能去掉所有输入共有的目录前缀，不能只用文件名猜测归属。
@@ -1270,12 +1560,10 @@ function measuredDuplicates(root, side, run) {
   const { tool, version, context, exit } = run;
   if (run.status !== "measured" || run.complete !== true || !cleanLine(context)) throw new InvalidEvidence("缺少完整运行声明或配置上下文");
   if (tool === "jscpd" && exit !== 0) throw new InvalidEvidence("jscpd 运行失败");
-  const { files, tests } = productionList(run);
-  const data = evidenceBytes(root, side + ".json");
-  if (createHash("sha256").update(data).digest("hex") !== run.sha256) throw new InvalidEvidence("原始报告摘要不符");
-  const report = parseRecord(new TextDecoder("utf-8", { fatal: true }).decode(data));
+  const { files, tests, production } = productionList(run);
+  const report = parseRecord(metricInput(root, side + ".json", run.sha256));
   const counts = tool === "jscpd" ? cloneCounts(report, files) : groupCounts(report, files, exit);
-  return { status: "measured", tool, version, params, context, files, tests, counts, sha256: run.sha256 };
+  return { status: "measured", tool, version, params, context, files, tests, production, counts, sha256: run.sha256 };
 }
 
 function duplicateSide(root, side, run) {
@@ -1286,21 +1574,29 @@ function duplicateSide(root, side, run) {
     return measuredDuplicates(root, side, run ?? {});
   } catch (error) {
     if (error instanceof InvalidEvidence) return { status: "incomplete", counts: null, reason: error.message };
-    if (error instanceof SyntaxError || error.code === "ERR_ENCODING_INVALID_ENCODED_DATA" || error.syscall) {
+    if (inputError(error)) {
       return { status: "incomplete", counts: null, reason: side + ".json 缺失、不可读或格式不符" };
     }
     throw error;
   }
 }
 
-function duplicates(root) {
-  const { before, after, manual = [] } = readEvidence(root, "comparison.json");
+function duplicates(head, [directory, flag, ref, ...scope]) {
+  if (flag !== undefined && (flag !== "--base" || !ref || !scope.length)) throw new Error("需要 --base <基线> <范围…>");
+  const context = flag ? metricContext(head, ref, scope) : null;
+  const root = evidenceRoot(directory);
+  const meta = readEvidence(root, "comparison.json");
+  const comparison = compareDuplicates(root, meta);
+  return { ...comparison, ...bindMetric(root, meta, context, comparison.delta !== null) };
+}
+
+function compareDuplicates(root, { before, after, manual = [] }) {
   if (!Array.isArray(manual) || !manual.every(cleanLine)) throw new InvalidEvidence("人工发现应逐条记录");
   const left = duplicateSide(root, "before", before);
   const right = duplicateSide(root, "after", after);
   const result = { before: left, after: right, lowerBound: true, manual, delta: null };
   if (!left.counts || !right.counts) return { ...result, reason: "缺少同口径实测值" };
-  for (const key of ["tool", "version", "params", "context", "files", "tests"]) {
+  for (const key of ["tool", "version", "params", "context", "files", "tests", "production"]) {
     if (JSON.stringify(left[key]) !== JSON.stringify(right[key])) return { ...result, reason: key + " 不一致" };
   }
   result.delta = Object.fromEntries(Object.keys(left.counts).map(key => [key, right.counts[key] - left.counts[key]]));
@@ -1313,14 +1609,19 @@ function pathReport(head, mode, args) {
   const metrics = marker < 0 ? [] : args.splice(marker).slice(1);
   if (!args.length || !args.every(path => path === "." || valid(path))) throw new Error("需要仓库相对路径");
   if (mode === "history" && marker < 0) return history(head, args);
-  if (mode === "stats" && ref) return statistics(head, ref, args, metrics);
+  if (mode === "stats" && ref) {
+    const stats = statistics(head, ref, args);
+    if (marker < 0) return stats;
+    return metricReport({ ...stats, gaps: [] }, metrics);
+  }
   throw new Error("用法：queue [模块…]、duplicates <证据目录>、snapshot <证据目录>、draft <范围> <证据目录> [--index] [--commitlint]、evidence <证据目录>、history <路径...> 或 stats <基线提交> <路径...> [--complexity <已有报告参数>]");
 }
 
 async function main([mode, ...args]) {
   if (git("rev-parse", "--show-prefix") !== "\n") throw new Error("请在仓库根运行");
   const head = git("rev-parse", "--verify", "HEAD").trim();
-  if (mode === "duplicates" && args.length === 1) return duplicates(evidenceRoot(args[0]));
+  if (mode === "duplicates") return duplicates(head, args);
+  if (mode === "metric-snapshot") return captureMetric(head, args);
   if (mode === "queue") return queue(head, args);
   if (mode === "evidence" && args.length === 1) return evidence(head, evidenceRoot(args[0]));
   if (mode === "snapshot" && args.length === 1) {

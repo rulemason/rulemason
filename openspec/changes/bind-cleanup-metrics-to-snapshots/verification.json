@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "change": "bind-cleanup-metrics-to-snapshots",
+  "scope": "bind-cleanup-metrics-to-snapshots 本地工作区",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "uv run pytest 共 1362 项通过，零跳过，含重跑分组，专项 19 项通过"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "两轮复审，修复异仓取数根误配及异常捕获，第二轮六项通过"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check . 通过"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate bind-cleanup-metrics-to-snapshots --strict 通过"
+    }
+  ],
+  "before": {
+    "count": 19,
+    "failures": [
+      { "id": "test_history_only", "reason": "旧记录没有可用性标识", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_matches_then_expires[complexity]", "reason": "入口缺失，无法留存快照", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_matches_then_expires[duplicates]", "reason": "入口缺失，无法留存快照", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_drift[added]", "reason": "入口缺失，无法留存快照", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_drift[deleted]", "reason": "入口缺失，无法留存快照", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_drift[mode]", "reason": "入口缺失，无法留存快照", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_drift[symlink]", "reason": "入口缺失，无法留存快照", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_drift[rename]", "reason": "入口缺失，无法留存快照", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_drift[staged]", "reason": "入口缺失，无法留存快照", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_invalid_binding[scope]", "reason": "入口缺失，无法留存快照", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_invalid_binding[base]", "reason": "入口缺失，无法留存快照", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_invalid_binding[head]", "reason": "入口缺失，无法留存快照", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_invalid_binding[swap]", "reason": "入口缺失，无法留存快照", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_invalid_binding[digest]", "reason": "入口缺失，无法留存快照", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_invalid_binding[record]", "reason": "入口缺失，无法留存快照", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_invalid_binding[truncated]", "reason": "入口缺失，无法留存快照", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_invalid_binding[incomplete]", "reason": "入口缺失，无法留存快照", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_wrong_measurement_root", "reason": "物理目录与报告根不同仍能记录", "rerun": "passed", "evidence": "专项 pytest 通过" },
+      { "id": "test_matches_then_expires[complexity]-fixture", "reason": "全量旧样例根与真实路径不符，修正后重跑完整分组", "rerun": "passed", "evidence": "专项 pytest 通过" }
+    ]
+  }
+}
