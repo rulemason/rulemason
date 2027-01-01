@@ -1,0 +1,74 @@
+{
+  "schema": 1,
+  "change": "review-cleanup-references",
+  "scope": "review-cleanup-references 本地工作区",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "全量 1493 项初跑 1492 通过、1 项巡检提示更新。隔离仓两份副本与源文件恰差本轮检测期间补的 --no-column。固定最终脚本后重跑前 432 项全部通过，含原失败项，后续批次再做整体回归。"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "首轮独立审查复现三元调用被算成声明，已优先识别表达式位置。二轮无阻断，复现列号设置破坏解析，固定关闭列号并验证。"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check .、Node 语法及差异空白检查通过。"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate review-cleanup-references --strict 通过。"
+    }
+  ],
+  "before": {
+    "count": 6,
+    "failures": [
+      {
+        "id": "test_reference_population",
+        "reason": "旧版不识别 references",
+        "rerun": "passed",
+        "evidence": "修订后的专项和全量均通过"
+      },
+      {
+        "id": "test_reference_contracts",
+        "reason": "旧版不识别 references",
+        "rerun": "passed",
+        "evidence": "修订后的专项和全量均通过"
+      },
+      {
+        "id": "test_reference_scope",
+        "reason": "旧版不识别 references",
+        "rerun": "passed",
+        "evidence": "修订后的专项和全量均通过"
+      },
+      {
+        "id": "test_reference_non_source",
+        "reason": "规格文档和数据误归测试",
+        "rerun": "passed",
+        "evidence": "修订后的专项和全量均通过"
+      },
+      {
+        "id": "test_ternary_call",
+        "reason": "三元调用误归声明",
+        "rerun": "passed",
+        "evidence": "修订后的专项和全量均通过"
+      },
+      {
+        "id": "test_reference_scope[grep.column]",
+        "reason": "Git 列号使记录无法核对",
+        "rerun": "passed",
+        "evidence": "修订后的专项和全量均通过"
+      }
+    ]
+  }
+}

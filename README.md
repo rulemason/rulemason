@@ -427,6 +427,14 @@ node "$skill/cleanup-report.mjs" stats --verify-ruff "$ruffBin" "$base" src --co
 
 改前必须在基线提交采集。改后采集提交须位于基线至当前提交的历史中。复核成功时 binding.revalidated 显示原提交和当前提交，仍须核对 usable。根据 differences 区分新增、删除、内容和模式变化。工具或参数不符、旧证据、查重和前端遇到提交变化时须重测。复用读数不代表暂存或拟稿检查通过。
 
+**核对删除候选的引用**
+
+在仓库根运行 `node "$skill/cleanup-report.mjs" references src/util.py helper`。文件相对仓库根，名称限英文字母、数字和下划线，不能以数字开头。可重复传入 `--tests checks`、`--production tests/service` 指定路径，生产优先。保存 head 与 args，换提交后重新检索。
+
+hits 按行列出同文件和外部生产调用线索（sameFile、external）、测试引用（tests）、声明（declarations）及待核实位置（review）。先查 retain 指向的生产调用。review 仍须保留核实。逐项确认实参求值、异常和模块外影响，再记入清理计划。只有用户确认才能删除。
+
+仅查该提交的 Git 文本。行内同名、注释与字符串可能误报，跨行、别名、动态注册、裸方法、二进制及未提交改动可能漏报。另查公开契约、配置、外部依赖与刻意保留项。
+
 **预览清理交付**
 
 按技能的拟稿步骤在仓库外准备计划、运行记录、快照和 final/draft.json，将目录设为 evidence。第一行不要求指标。第二行用原始复杂度证据核对暂存内容，省略 `--index` 则核对工作区。隔离 Ruff 复核才需要 `--verify-ruff`。
@@ -435,6 +443,10 @@ node "$skill/cleanup-report.mjs" stats --verify-ruff "$ruffBin" "$base" src --co
 node "$skill/cleanup-report.mjs" delivery src "$evidence"
 node "$skill/cleanup-report.mjs" delivery --verify-ruff "$ruffBin" src "$evidence" --complexity "$pairDir" --index
 ```
+
+查看 outsideImpact 的 changed（清单内有改动）、planned（已列但无改动）、unconfirmed（未确认，阻断交付）。sources 可同时包含 committed（起点到 HEAD）、staged（HEAD 到暂存区）、unstaged（暂存区到工作区）和 untracked（未跟踪）。各项是端点差异，不能相加当作文件总数。交付目标仍以 target 为准。
+
+在 baseline/plan.json 中可按路径补充说明，例如 `"outsideNotes":{"lib/query.py":{"module":"lib","reason":"调整调用","preserve":"保留查库顺序和异常","pending":"核实重试"}}`。未记录的说明为 null。只有经确认写入 outside 的路径才在清单内，另行核实说明和实际行为。
 
 只在 ready 为真时交付。metrics.summary 列出配对文件的超限数，basis 给出工具、阈值与分类。生产和测试分开，缺组不当成 0。新增、移除和纯改名见 metrics.changes。请求了失效指标、目标不符或最终验证失败时，查看 gaps、binding.rerun 与 metrics.retest。默认只读。项目要求 commitlint 时，仅在信任本地工具和项目配置后，才给上述命令加 `--commitlint`。它会执行本地程序并传入完整拟稿。缺少工具、未运行或检查失败均不放行，不自动安装或提交。已跟踪文件使用外部 Git 过滤器时，预览会在比较差异前停止。
 

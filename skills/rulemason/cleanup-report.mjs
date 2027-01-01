@@ -1195,10 +1195,13 @@ function snapshotWorktree(index, selected, outside) {
   return worktree;
 }
 
+function validOutside(outside, scope) {
+  return Array.isArray(outside) && outside.every(path => cleanLine(path) && valid(path) && !covers(scope, path));
+}
+
 function collectSnapshot(plan) {
   const outside = plan.outside === undefined ? [] : plan.outside;
-  if (!Array.isArray(outside) || !outside.every(path => cleanLine(path) && valid(path)
-      && !covers(plan.scope, path))) throw new Error("范围外清单无效");
+  if (!validOutside(outside, plan.scope)) throw new Error("范围外清单无效");
   const selected = path => covers(plan.scope, path) || outside.includes(path);
   const index = snapshotIndex(selected);
   const worktree = snapshotWorktree(index, selected, outside);
@@ -1302,21 +1305,55 @@ function diffPaths(rows) {
   return rows.flatMap(row => row.from ? [row.from, row.path] : [row.path]);
 }
 
+function outsideNote(notes, path) {
+  const note = notes && Object.hasOwn(notes, path) ? notes[path] : null;
+  if (!note || typeof note !== "object" || Array.isArray(note)) return null;
+  const keys = ["module", "reason", "preserve", "pending"];
+  return Object.fromEntries(keys.map(key => [key, cleanLine(note[key]) ? note[key] : null]));
+}
+
+function outsideImpact(plan, outside, sources, gaps) {
+  const listed = new Set();
+  if (validOutside(plan.outside, plan.scope)) {
+    for (const path of plan.outside) listed.add(path);
+  } else {
+    gaps.push("计划需要逐文件列出范围外路径");
+  }
+
+  const impact = { changed: [], planned: [], unconfirmed: [] };
+  for (const path of outside) {
+    const origins = Object.keys(sources).filter(key => sources[key].has(path));
+    const item = { path, sources: origins, note: outsideNote(plan.outsideNotes, path) };
+    if (listed.delete(path)) impact.changed.push(item);
+    else {
+      impact.unconfirmed.push(item);
+      gaps.push("范围外路径未确认 " + path);
+    }
+  }
+  for (const path of [...listed].sort()) {
+    impact.planned.push({ path, sources: [], note: outsideNote(plan.outsideNotes, path) });
+  }
+  return impact;
+}
+
 function pendingPaths(head, plan, gaps) {
   const scope = plan.scope;
   const untracked = fields("ls-files", "--others", "--exclude-standard", "-z");
   const pending = new Set([...diffPaths(diff(head)), ...untracked]);
   if (![...pending].some(path => covers(scope, path))) gaps.push("范围内没有待提交实改，不补空提交");
-  const touched = new Set([...diffPaths(diff(plan.base)), ...pending, ...diffPaths(diff("--cached", head))]);
+  // 分别比较相邻端点，保留暂存后又被工作区还原的改动。
+  const sources = {
+    committed: new Set(diffPaths(diff(plan.base, head))),
+    staged: new Set(diffPaths(diff("--cached", head))),
+    unstaged: new Set(diffPaths(diff())),
+    untracked: new Set(untracked),
+  };
+  const touched = new Set(Object.values(sources).flatMap(paths => [...paths]));
   const outside = [...touched].filter(path => !covers(scope, path)).sort();
-  if (!Array.isArray(plan.outside) || !plan.outside.every(path => cleanLine(path) && valid(path)
-      && !covers(scope, path))) gaps.push("计划需要逐文件列出范围外路径");
-  else for (const path of outside) {
-    if (!plan.outside.includes(path)) gaps.push("范围外路径未确认 " + path);
-  }
+  const impact = outsideImpact(plan, outside, sources, gaps);
   const tree = new Set([...fields("ls-files", "--cached", "-z"), ...untracked]);
   for (const path of fields("ls-files", "--deleted", "-z")) tree.delete(path);
-  return { outside, tree };
+  return { outside, tree, impact };
 }
 
 function checkStage(head, plan, request, gaps) {
@@ -1461,7 +1498,8 @@ function draft(head, scope, root, flags, checkedMessage) {
   checkDraftRequest(head, scope, plan, request, width, gaps);
   checkStage(head, plan, request, gaps);
   const paths = pendingPaths(head, plan, gaps);
-  const blocked = { ready: false, message: null, outside: paths.outside, gaps, report, binding };
+  const blocked = { ready: false, message: null, outside: paths.outside, outsideImpact: paths.impact,
+    gaps, report, binding };
   if (gaps.length) return blocked;
   const pairs = draftDeferrals(head, request, paths, report.stats.files, gaps);
   if (gaps.length) return blocked;
@@ -1573,7 +1611,80 @@ async function delivery(head, args, binary) {
   for (const reason of metrics.reasons) gaps.add(reason);
   const ready = result.ready && !gaps.size;
   return { ready, message: ready ? result.message : null, base: stats.base, head, scope: stats.scope,
-    target: binding.target, files: stats.counts, counts, acceptance, binding, metrics, gaps: [...gaps] };
+    target: binding.target, outsideImpact: result.outsideImpact, files: stats.counts, counts, acceptance,
+    binding, metrics, gaps: [...gaps] };
+}
+
+// 以提交中的文本定位线索，不把检索不到调用解释为可删除。
+function referenceLines(head, name) {
+  const args = ["grep", "--no-color", "--no-column", "--no-textconv", "--no-recurse-submodules",
+    "-I", "-F", "-n", "-z", "-e", name, head, "--"];
+  const data = runGit(args, [0, 1]);
+  const rows = new TextDecoder("utf-8", { fatal: true }).decode(data.stdout);
+  const matches = [];
+  for (const row of rows.split("\n")) {
+    if (!row) continue;
+    const [source, number, text, extra] = row.split("\0");
+    const path = source.slice(head.length + 1);
+    if (!source.startsWith(head + ":") || !validModule(path) || !/^[1-9]\d*$/u.test(number)
+        || text === undefined || extra !== undefined) throw new Error("检索记录无法核对");
+    matches.push({ path, line: Number(number), text });
+  }
+  return matches;
+}
+
+function referenceHint(path, before, after) {
+  // 带引号、注释或无法分辨的行留给人工；只报告单行调用形态。
+  if (/["'`#]|\/\/|\/\*/u.test(before)) return "review";
+  if (/\b(?:def|class|function)(?:\s*\*)?\s+$/u.test(before)) return "declarations";
+  if (!/^\s*\(/u.test(after)) return "review";
+  if (!/\.pyi?$/iu.test(path) && !before.trimEnd().endsWith(".")) {
+    // 三元表达式的冒号也可能紧跟调用，先判断表达式位置。
+    if (/(?:[=?]|=>|\breturn)\s*$/u.test(before)) return "call";
+    if (/^\s*\([^()]*\)\s*[:{]/u.test(after)) return "declarations";
+    // 裸方法签名与无接收者调用可能相同。
+    return "review";
+  }
+  return "call";
+}
+
+function referenceKind(row, file, pattern, options) {
+  if (row.text.search(pattern) < 0) return null;
+  // 压缩产物等超长行只定位，避免逐次切片。
+  if (row.text.length > 4096 || fileGroup(row.path, options) !== "supported") return "review";
+  if (testFile(row.path, options)) return "tests";
+  const matches = [...row.text.matchAll(pattern)];
+  const hints = matches.map(match => referenceHint(row.path, row.text.slice(0, match.index),
+    row.text.slice(match.index + match[0].length)));
+  if (hints.includes("call")) return row.path === file ? "sameFile" : "external";
+  return hints.every(hint => hint === "declarations") ? "declarations" : "review";
+}
+
+function referenceReport(head, args) {
+  // 1. 锁定本次检索的候选、范围和提交。
+  const list = { type: "string", multiple: true, default: [] };
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { tests: list, production: list } });
+  const [file, name] = positionals;
+  if (positionals.length !== 2 || !validModule(file) || !/^[a-zA-Z_]\w*$/u.test(name)) {
+    throw new Error("需要候选文件和单个标识符");
+  }
+  const scope = scopeOptions(values);
+  if (!metricTree(head, path => path === file).size) throw new Error("提交中缺少候选文件");
+
+  // 2. 逐行给出可回查的位置，不输出原文。
+  const hits = { sameFile: [], external: [], tests: [], declarations: [], review: [] };
+  const pattern = new RegExp("(?<![$\\p{ID_Continue}])" + name + "(?![$\\p{ID_Continue}])", "gu");
+  for (const row of referenceLines(head, name)) {
+    const kind = referenceKind(row, file, pattern, scope);
+    if (kind) hits[kind].push({ path: row.path, line: row.line });
+  }
+  if (!Object.values(hits).some(rows => rows.some(row => row.path === file))) {
+    throw new Error("候选文件没有对应标识符");
+  }
+  const suggestion = hits.sameFile.length || hits.external.length ? "retain" : "review";
+  return { head, file, name, args: ["references", ...args], scope, hits, suggestion,
+    limitations: ["仅检索该提交的全仓文本，不含子模块、二进制和未提交改动，提交变化后重查。",
+      "仅按同名单行形态提示。动态调用、别名、跨行、公开入口、外部依赖及刻意保留项须人工复核，不能据此删除。"] };
 }
 
 function queueOptions(args) {
@@ -2042,6 +2153,7 @@ function compareDuplicates(root, { before, after, manual = [] }) {
 }
 
 function pathReport(head, mode, args, binary) {
+  if (mode === "references") return referenceReport(head, args);
   const ref = mode === "stats" ? args.shift() : null;
   const marker = args.indexOf("--complexity");
   const metrics = marker < 0 ? [] : args.splice(marker).slice(1);
@@ -2052,7 +2164,7 @@ function pathReport(head, mode, args, binary) {
     if (marker < 0) return stats;
     return metricReport({ ...stats, gaps: [] }, metrics, binary);
   }
-  throw new Error("用法：queue [模块…]、duplicates <证据目录>、snapshot <证据目录>、draft <范围> <证据目录> [--index] [--commitlint]、evidence <证据目录>、history <路径...> 或 stats <基线提交> <路径...> [--complexity <已有报告参数>]");
+  throw new Error("用法：references <文件> <标识符>、queue [模块…]、duplicates <证据目录>、snapshot <证据目录>、draft <范围> <证据目录> [--index] [--commitlint]、evidence <证据目录>、history <路径...> 或 stats <基线提交> <路径...> [--complexity <已有报告参数>]");
 }
 
 function ruffOption(mode, args) {
@@ -2083,7 +2195,9 @@ async function main([mode, ...args]) {
   if (mode === "draft" && args.length >= 2) {
     const flags = args.slice(2);
     if (!flags.every(flag => ["--index", "--commitlint"].includes(flag))) throw new Error("未知拟稿选项");
-    return draft(head, args[0], evidenceRoot(args[1]), flags);
+    const result = draft(head, args[0], evidenceRoot(args[1]), flags);
+    delete result.outsideImpact;
+    return result;
   }
   return pathReport(head, mode, args, binary);
 }

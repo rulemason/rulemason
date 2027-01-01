@@ -263,3 +263,67 @@ data.deferred = [["src/app.py", "待确认"]];
 fs.writeFileSync(path, JSON.stringify(data));
 """)
     assert report["binding"]["valid"] and "拟稿已变更" in str(report["gaps"])
+
+
+@pytest.mark.parametrize("repo", ["impact"], indirect=True)
+def test_outside_impact(repo, packet):
+    fields = setup_draft(repo, packet)
+    files = [f"lib/file-{i}" for i in range(8)]
+    for path in files:
+        write(repo, path, "change")
+    note = {"module": "lib", "reason": "移除参数", "preserve": "先查库", "pending": "异常顺序"}
+    plan = packet[1]
+    plan.update(outside=[*files[:-1], "later"], outsideNotes={files[-1]: note, files[0]: {"reason": "待核实"}})
+    draft(repo, packet, fields, ready=False)
+    blocked = preview(repo, packet, ready=False)
+    impact = blocked["outsideImpact"]
+    assert [item["path"] for item in impact["changed"]] == files[:-1]
+    assert impact["changed"][0]["note"] == {"reason": "待核实", "module": None, "preserve": None, "pending": None}
+    assert impact["unconfirmed"] == [{"path": files[-1], "sources": ["untracked"], "note": note}]
+    assert impact["planned"] == [{"path": "later", "sources": [], "note": None}]
+    assert "范围外路径未确认 lib/file-7" in blocked["gaps"]
+    plan["outside"].append(files[-1])
+    result = draft(repo, packet, fields)
+    assert result["outside"] == files and "outsideImpact" not in result
+    allowed = preview(repo, packet)["outsideImpact"]
+    assert not allowed["unconfirmed"]
+    assert [item["path"] for item in allowed["changed"]] == files
+
+
+@pytest.mark.parametrize("repo", ["impact"], indirect=True)
+def test_outside_sources(repo, packet):
+    write(repo, "doc.md", "v1")
+    commit(repo)
+    fields = setup_draft(repo, packet)
+    packet[1]["outside"] = ["doc.md"]
+    write(repo, "doc.md", "v2")
+    git(repo, "add", "doc.md")
+    write(repo, "doc.md", "v1")
+    draft(repo, packet, fields)
+    result = preview(repo, packet, index=True, ready=False)
+    assert result["target"] == "index" and "doc.md" in result["binding"]["indexDiff"]
+    assert result["outsideImpact"]["changed"] == [
+        {"path": "doc.md", "sources": ["committed", "staged", "unstaged"], "note": None},
+    ]
+
+
+@pytest.mark.parametrize("repo", ["impact"], indirect=True)
+def test_outside_rename(repo, packet):
+    fields = setup_draft(repo, packet)
+    git(repo, "mv", APP, "old.py")
+    draft(repo, packet, fields, ready=False)
+    assert preview(repo, packet, ready=False)["outsideImpact"]["unconfirmed"] == [
+        {"path": "old.py", "sources": ["staged"], "note": None},
+    ]
+
+
+@pytest.mark.parametrize("repo", ["impact"], indirect=True)
+def test_rename_from_outside(repo, packet):
+    write(repo, "old.py", "previous")
+    commit(repo)
+    fields = setup_draft(repo, packet)
+    git(repo, "mv", "old.py", "src/new.py")
+    draft(repo, packet, fields, ready=False)
+    assert preview(repo, packet, ready=False)["outsideImpact"]["unconfirmed"] == [
+        {"path": "old.py", "sources": ["committed", "staged"], "note": None},
+    ]
