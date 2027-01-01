@@ -280,7 +280,8 @@ footer a:hover { color: #8ad7ff; }
   @keyframes enter { from { opacity: .2; transform: translateY(6px); } }
 }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition: none !important; animation: none !important; }
+  /* 首屏默认静止，保留用户主动播放时由 .flying 启用的动画。 */
+  *, *::before, *::after { transition: none !important; }
 }
 @media (max-width: 1050px) {
   :root { --edge: 4vw; }
