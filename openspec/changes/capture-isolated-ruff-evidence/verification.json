@@ -1,0 +1,80 @@
+{
+  "schema": 1,
+  "change": "capture-isolated-ruff-evidence",
+  "scope": "capture-isolated-ruff-evidence 本地工作区",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "uv run pytest 全量 1464 项通过，零跳过。"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "两轮独立审查，复现并修正核验时单侧为空会丢失增删明细的问题。增、删两个方向重测通过。修正超时说明。"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check . 通过。"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate capture-isolated-ruff-evidence --strict 通过。"
+    }
+  ],
+  "before": {
+    "count": 7,
+    "failures": [
+      {
+        "id": "test_manual_equivalence",
+        "reason": "旧入口不支持采集，参数被当作相对路径拒绝",
+        "rerun": "passed",
+        "evidence": "专项与全量回归通过"
+      },
+      {
+        "id": "test_population[rename]",
+        "reason": "旧入口不支持采集，参数被当作相对路径拒绝",
+        "rerun": "passed",
+        "evidence": "专项与全量回归通过"
+      },
+      {
+        "id": "test_population[added]",
+        "reason": "旧入口不支持采集，参数被当作相对路径拒绝",
+        "rerun": "passed",
+        "evidence": "专项与全量回归通过"
+      },
+      {
+        "id": "test_population[deleted]",
+        "reason": "旧入口不支持采集，参数被当作相对路径拒绝",
+        "rerun": "passed",
+        "evidence": "专项与全量回归通过"
+      },
+      {
+        "id": "test_population[empty]",
+        "reason": "旧入口不支持采集，参数被当作相对路径拒绝",
+        "rerun": "passed",
+        "evidence": "专项与全量回归通过"
+      },
+      {
+        "id": "test_population[tests]",
+        "reason": "旧入口不支持采集，参数被当作相对路径拒绝",
+        "rerun": "passed",
+        "evidence": "专项与全量回归通过"
+      },
+      {
+        "id": "test_refuse_mismatch",
+        "reason": "旧入口不支持采集，参数被当作相对路径拒绝",
+        "rerun": "passed",
+        "evidence": "专项与全量回归通过"
+      }
+    ]
+  }
+}

@@ -402,6 +402,18 @@ node "$skill/cleanup-report.mjs" stats "$base" src --complexity "$dir"
 
 只在 usable 为真时引用本次改善。binding 中 matched 表示相符，unbound 表示无绑定或不可比，stale 表示失效。根据 changed 与 reasons 在受影响范围重新取数。历史表格及 delta 可离线查看。快照核对文件内容、模式和记录，不能证明执行过程或防止协同篡改。
 
+**分两次采集隔离 Ruff 证据（可选）**
+
+在仓库根使用可信原生 Ruff 的绝对路径和完整基线提交号。先建独立的仓库外目录 outside。改前运行第一行，将返回的 directory 设为 beforeDir。完成修改后运行第二行，将返回的 directory 设为 pairDir，第三行核验。
+
+```sh
+node "$skill/cleanup-report.mjs" capture-ruff --verify-ruff "$ruffBin" "$base" before "$outside" src
+node "$skill/cleanup-report.mjs" capture-ruff --verify-ruff "$ruffBin" "$base" after "$beforeDir" src
+node "$skill/cleanup-report.mjs" stats --verify-ruff "$ruffBin" "$base" src --complexity "$pairDir"
+```
+
+默认只采集生产代码。两次可同加 `--with-tests`，用 `--tests <路径>` 和 `--production <路径>` 指定分类。阈值 10。空清单不运行扫描，不作为零值。每次都新建子目录，失败时忽略未完成目录，保留原始记录。每个 Ruff 子进程限 10 秒、64 MiB。采集期间请勿编辑文件或切换提交。以下手工流程仍可使用。
+
 **跨提交复核隔离 Ruff（可选）**
 
 只在可信环境中使用原生 Ruff 可执行文件。将 ruffBin 设为它的绝对路径。两侧均用同一个版本，按各侧 files 顺序显式传入所有目标。分别保存以下两条命令的标准输出，检查标准错误、退出码和摘要。
@@ -414,6 +426,17 @@ node "$skill/cleanup-report.mjs" stats "$base" src --complexity "$dir"
 在上面的两条 metric-snapshot 和一条 stats 命令中，紧接子命令插入 `--verify-ruff "$ruffBin"`，再接固定的 "$base"。采集时会重跑版本和两条隔离命令，每次限时 10 秒。采集期间不要编辑目标。隔离参数不读取项目的 Ruff 配置。复核只读程序摘要、快照、原始输出及当前目标，不执行证据中的命令。
 
 改前必须在基线提交采集。改后采集提交须位于基线至当前提交的历史中。复核成功时 binding.revalidated 显示原提交和当前提交，仍须核对 usable。根据 differences 区分新增、删除、内容和模式变化。工具或参数不符、旧证据、查重和前端遇到提交变化时须重测。复用读数不代表暂存或拟稿检查通过。
+
+**只读预览清理交付**
+
+按技能的拟稿步骤在仓库外准备计划、运行记录、快照和 final/draft.json，将目录设为 evidence。第一行不要求指标。第二行用原始复杂度证据核对暂存内容，省略 `--index` 则核对工作区。隔离 Ruff 复核才需要 `--verify-ruff`。
+
+```sh
+node "$skill/cleanup-report.mjs" delivery src "$evidence"
+node "$skill/cleanup-report.mjs" delivery --verify-ruff "$ruffBin" src "$evidence" --complexity "$pairDir" --index
+```
+
+只在 ready 为真时交付。metrics.summary 列出配对文件的超限数，basis 给出工具、阈值与分类。生产和测试分开，缺组不当成 0。新增、移除和纯改名见 metrics.changes。请求了失效指标、目标不符或最终验证失败时，查看 gaps、binding.rerun 与 metrics.retest。预览不运行项目程序，配置了 commitlint 时按原 draft 流程另行核对。不会提交或改写记录。已跟踪文件使用外部 Git 过滤器时，预览会在比较差异前停止。
 
 **复算查重结果**
 
@@ -466,6 +489,8 @@ jscpd 5.4.2 成功退出码为 0，按重复对和逐对行数之和统计，重
 JSON 的 `outcome` 区分核验通过 `passed`、失败 `failed`、不完整 `incomplete`、纯空比较 `no_changes` 和输入无效 `invalid`。只有第一种返回 0。`counts` 单列缺依据的通过声明和缺失的必需项，不重复计算改前复跑。`retry` 汇总未执行项的补跑方式。可选项未执行仍需检查原因和补跑方式。
 
 若要在归档巡检中复核，给上例的 `required` 和 `checks` 都加上 `review`，记录实际审查结果。把脱敏后的**原始输入**保存为变更目录里的 `verification.json`，另保留 `verification.md`。巡检要求 `tests` 和 `review` 都有通过依据。损坏记录会提示异常，不能用 `--json` 的输出替代原始输入。没有该文件时仅查文字是否写到审查和测试。巡检提示不改变退出码或下一步。
+
+首次创建能力时，在增量规格的 `## Purpose` 下写至少 50 个字符的用途。占位说明、注释和代码示例不能代替正文。已有主规格的增量无需重复。
 
 归档前先从项目根目录执行 `rulemason archive-check --preflight change-a change-b`，一次列全本批变更名。只读检查每个活动变更的任务与汇报，全部通过才逐项归档。退出码 1 表示有缺口，2 表示输入无效，均须停下。仅有 Markdown 时只核对审查和测试字样，不能证明执行。预检不代替归档后的严格校验。
 

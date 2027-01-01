@@ -25,6 +25,7 @@ rules:
     - Context 里的关键事实注明出处（文件与行，或可复现的命令），没有核实的标「未核实」
     - 仅对高风险决策，写明安全所依赖的关键事实，附代码位置、可核对的推演或实测结果。安全且低成本时优先实测，未核实的部分标「未核实」，由独立审查核对证据。
   specs:
+    - "首次创建能力时，在增量规格中写 ## Purpose，至少 50 个字符，不能留占位说明。已有主规格无需重复。"
     - 每个 Requirement 至少一个 Scenario，用 WHEN / THEN
     - 用 SHALL / MUST 表达约束，不用 should / may
     - 每条 Requirement 正文不超过 500 个字符（openspec validate --strict 的上限）

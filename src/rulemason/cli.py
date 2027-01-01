@@ -70,7 +70,7 @@ def main(argv: list[str] | None = None) -> None:
     p_check.add_argument("--json", action="store_true", help="输出 JSON（给 AI 与脚本读），退出码不变")
     archive = sub.add_parser("archive-check", help="只读预检归档证据或对照主规格校验，不归档、不巡检")
     mode = archive.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--preflight", nargs="+", metavar="CHANGE", help="移动前整批检查变更任务与验证证据")
+    mode.add_argument("--preflight", nargs="+", metavar="CHANGE", help="移动前整批检查新能力用途、任务与验证证据")
     mode.add_argument("--save", type=Path, help="保存基线到项目外的新文件")
     mode.add_argument("--compare", type=Path, help="与同项目的可信基线比较，严格失败仍停止")
     p_remove = sub.add_parser("remove", help="从项目卸载 rulemason：删副本、清单与标记块，lint 继承改到项目 lint/；先列计划再确认")

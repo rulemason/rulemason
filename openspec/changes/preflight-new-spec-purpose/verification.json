@@ -1,0 +1,104 @@
+{
+  "schema": 1,
+  "change": "preflight-new-spec-purpose",
+  "scope": "preflight-new-spec-purpose 本地工作区",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "uv run pytest 全量 1452 项通过，零跳过。"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "两轮独立审查，补齐旧能力增量解码、注释计数和围栏内注释反例，复测通过。标题中用注释隔开的写法经 OpenSpec 2.0 真归档保留用途，按实测兼容。"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check . 通过。"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate preflight-new-spec-purpose --strict 通过。"
+    }
+  ],
+  "before": {
+    "count": 11,
+    "failures": [
+      {
+        "id": "test_preflight_new_purpose[missing]",
+        "reason": "无有效新能力用途时仍返回 0",
+        "rerun": "passed",
+        "evidence": "专项与全量回归通过"
+      },
+      {
+        "id": "test_preflight_new_purpose[todo]",
+        "reason": "无有效新能力用途时仍返回 0",
+        "rerun": "passed",
+        "evidence": "专项与全量回归通过"
+      },
+      {
+        "id": "test_preflight_new_purpose[short]",
+        "reason": "无有效新能力用途时仍返回 0",
+        "rerun": "passed",
+        "evidence": "专项与全量回归通过"
+      },
+      {
+        "id": "test_preflight_new_purpose[heading]",
+        "reason": "无有效新能力用途时仍返回 0",
+        "rerun": "passed",
+        "evidence": "专项与全量回归通过"
+      },
+      {
+        "id": "test_preflight_new_purpose[comment]",
+        "reason": "无有效新能力用途时仍返回 0",
+        "rerun": "passed",
+        "evidence": "专项与全量回归通过"
+      },
+      {
+        "id": "test_preflight_new_purpose[fence]",
+        "reason": "无有效新能力用途时仍返回 0",
+        "rerun": "passed",
+        "evidence": "专项与全量回归通过"
+      },
+      {
+        "id": "test_preflight_new_purpose[code-only]",
+        "reason": "无有效新能力用途时仍返回 0",
+        "rerun": "passed",
+        "evidence": "专项与全量回归通过"
+      },
+      {
+        "id": "test_preflight_purpose_link[specs]",
+        "reason": "链接输入返回 0，预期 2",
+        "rerun": "passed",
+        "evidence": "专项与全量回归通过"
+      },
+      {
+        "id": "test_preflight_purpose_link[specs/pages]",
+        "reason": "链接输入返回 0，预期 2",
+        "rerun": "passed",
+        "evidence": "专项与全量回归通过"
+      },
+      {
+        "id": "test_preflight_purpose_link[specs/pages/public-site/spec.md]",
+        "reason": "链接输入返回 0，预期 2",
+        "rerun": "passed",
+        "evidence": "专项与全量回归通过"
+      },
+      {
+        "id": "test_preflight_purpose_link[main]",
+        "reason": "链接输入返回 0，预期 2",
+        "rerun": "passed",
+        "evidence": "专项与全量回归通过"
+      }
+    ]
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "schema": 1,
+  "change": "summarize-cleanup-delivery",
+  "scope": "summarize-cleanup-delivery 本地工作区",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "uv run pytest 全量 1474 项通过，零跳过。"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "独立审查两轮。复现外部 Git 过滤器写标记及不合规指标目录缺补测范围，修复后两个用例通过，复核无剩余阻断。"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check . 通过。"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate summarize-cleanup-delivery --strict 通过。"
+    }
+  ],
+  "before": {
+    "count": 6,
+    "failures": [
+      {
+        "id": "test_optional_metrics[tests]",
+        "reason": "旧入口未识别交付预览，参数被当作相对路径拒绝",
+        "rerun": "passed",
+        "evidence": "专项与全量回归通过"
+      },
+      {
+        "id": "test_tests_only_and_index[tests]",
+        "reason": "旧入口未识别交付预览，参数被当作相对路径拒绝",
+        "rerun": "passed",
+        "evidence": "专项与全量回归通过"
+      },
+      {
+        "id": "test_composition[rename]",
+        "reason": "旧入口未识别交付预览，参数被当作相对路径拒绝",
+        "rerun": "passed",
+        "evidence": "专项与全量回归通过"
+      },
+      {
+        "id": "test_composition[remove]",
+        "reason": "旧入口未识别交付预览，参数被当作相对路径拒绝",
+        "rerun": "passed",
+        "evidence": "专项与全量回归通过"
+      },
+      {
+        "id": "test_commit_then_edit[reuse]",
+        "reason": "旧入口未识别交付预览，参数被当作相对路径拒绝",
+        "rerun": "passed",
+        "evidence": "专项与全量回归通过"
+      },
+      {
+        "id": "test_failed_final[reuse]",
+        "reason": "旧入口未识别交付预览，参数被当作相对路径拒绝",
+        "rerun": "passed",
+        "evidence": "专项与全量回归通过"
+      }
+    ]
+  }
+}
