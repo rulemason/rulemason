@@ -1,4 +1,5 @@
 """检查静态双语页面的可达内容、命令边界和仓库内链接。"""
+import re
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -71,7 +72,11 @@ def test_entry_points(page, readme, other):
         assert label in site.text and label in doc
     assert other in site.languages
     assert [site.commands[a["data-for"]] for a in site.attrs if "data-for" in a] == COMMANDS
-    assert "https://rulemason.com/" in doc[:1500]
+    homepage = "https://rulemason.com/en/" if readme == "README.en.md" else "https://rulemason.com/"
+    banner = re.fullmatch(r"\[!\[[^]]+\]\([^)]+\)\]\(([^)]+)\)", doc.splitlines()[0])
+    assert banner and banner.group(1) == homepage
+    links = re.findall(r"\[(?:官网|Website)\]\(([^)]+)\)", doc[:1500])
+    assert homepage in links
     assert {"steps", "read", "keep", "check", "flow", "case", "tools", "faq", "safety",
             "pain", "compare", "cleanup"} <= site.ids
 
