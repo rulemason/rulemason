@@ -360,6 +360,15 @@ def _pytest_selection(args: tuple[str, ...]) -> tuple[str, ...]:
     ))
 
 
+def _node_covers(parent: str, child: str) -> bool:
+    # 参数标识中也可能出现双冒号，参数化节点本身只与完整名称匹配。
+    if not parent or parent == child:
+        return True
+    if "[" in parent:
+        return False
+    return child.startswith(parent + "::") or (child.startswith(parent + "[") and child.endswith("]"))
+
+
 def _pytest_target_scope(actual: str, required: str) -> State:
     # 按路径和节点边界比较，避免把相似目录名或类名当成父级。
     path, _, node = actual.partition("::")
@@ -369,13 +378,13 @@ def _pytest_target_scope(actual: str, required: str) -> State:
     source, target = PurePosixPath(path), PurePosixPath(expected)
     if ".." in source.parts or ".." in target.parts or source.is_absolute() != target.is_absolute():
         return State.UNKNOWN
+    if source == target:
+        if _node_covers(node, case):
+            return State.PRESENT
+        return State.UNKNOWN if _node_covers(case, node) else State.MISSING
     if not node and target.is_relative_to(source):
         return State.PRESENT
-    if source == target and (node == case or case.startswith(node + "::")):
-        return State.PRESENT
-    if source.is_relative_to(target) and (source != target or not case or node.startswith(case + "::")):
-        return State.UNKNOWN
-    return State.MISSING
+    return State.UNKNOWN if source.is_relative_to(target) else State.MISSING
 
 
 def _test_match(words: tuple[str, ...], target: tuple[str, ...]) -> State:

@@ -399,3 +399,17 @@ def test_pytest_target_scope(tmp_path, required, run, label):
     table = f"| 测试 | `pytest {required}` |"
     result = inspect_ci(tmp_path, workflow(f"- run: pytest {run}\n- run: rulemason check"), table)
     assert result == ([f"PR：{label}测试（命令表：pytest {required}）"] if label else [])
+
+
+@pytest.mark.parametrize("required,run,label", [
+    ("test_buy[case]", "test_buy", ""),
+    ("TestCart::test_buy[case::one]", "TestCart::test_buy", ""),
+    ("test_buy", "test_buy[case]", "无法确认"),
+    ("test_buy[one]", "test_buy[two]", "缺少"),
+    ("test_buyer[x]", "test_buy", "缺少"),
+])
+def test_pytest_parametrized_scope(tmp_path, required, run, label):
+    command = f"pytest test_shop.py::{required}"
+    source = workflow(f"- run: pytest test_shop.py::{run}\n- run: rulemason check")
+    result = inspect_ci(tmp_path, source, f"| 测试 | `{command}` |")
+    assert result == ([f"PR：{label}测试（命令表：{command}）"] if label else [])
