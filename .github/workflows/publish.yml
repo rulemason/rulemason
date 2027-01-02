@@ -18,6 +18,8 @@ jobs:
       - uses: ./.github/actions/verify
       - run: uv run ruff check .
       - run: uv run pytest -rs
+      - name: 离线回归（文案键与分轮证据）
+        run: uv run pytest -q evaluations/test_removed_page_keys.py evaluations/test_verification_rounds.py
       - name: 核对 tag 与包版本
         run: |
           version=$(uv run python -c "import rulemason; print(rulemason.__version__)")

@@ -422,7 +422,7 @@ def _visible_delta_line(line: str, comment: bool) -> tuple[str, bool]:
     return text, comment
 
 
-def _delta_prose(text: str) -> str:
+def _delta_prose(text: str, *, keep_breaks: bool = False) -> str:
     """围栏内不解释注释，注释内不解释围栏。"""
     lines = []
     fence = ""
@@ -435,9 +435,12 @@ def _delta_prose(text: str) -> str:
             continue
         if not comment and (match := re.match(r"^\s*(`{3,}(?!`)(?=[^`]*$)|~{3,})", line)):
             fence = match[1]
+            if keep_breaks:
+                lines.append("")
             continue
+        blank = keep_breaks and not comment and not line.strip()
         visible, comment = _visible_delta_line(line, comment)
-        if visible.strip():
+        if blank or visible.strip():
             lines.append(visible)
     return "\n".join(lines)
 
@@ -1391,19 +1394,61 @@ def lint_placeholders(root: Path, files: list[str]) -> list[str]:
     return found
 
 
-def confirmed_commands(text: str) -> dict[str, list[str]] | None:
-    """AGENTS.md 已确认命令表中三道确定性检查的反引号命令；没有命令表或仍带待确认标记时返回 None。"""
-    if UNCONFIRMED_TABLE in text:
-        return None
+def _command_tables(text: str) -> list[tuple[str, str]]:
+    """返回标题和相邻表格，优先采用明确标为命令表的区块。"""
+    prose = _delta_prose(text, keep_breaks=True)
+    tables = []
+    for match in re.finditer(r"(?m)(?:^[ \t]*\|[^\n]*(?:\n|$))+", prose):
+        block = match[0]
+        if not any(line.split("|", 2)[1].strip() in CI_GATE_ROWS for line in block.splitlines()):
+            continue
+        heading = prose[:match.start()].rstrip().rpartition("\n")[2]
+        if not re.search(r"命令表(?:[（(：:]|\s*$)", heading):
+            heading = ""
+        if UNCONFIRMED_TABLE in heading or UNCONFIRMED_TABLE in block:
+            continue
+        tables.append((heading, block))
+    return [(title, block) for title, block in tables if title] or tables
+
+
+def _cell_commands(cell: str) -> list[str]:
+    """提取命令，显式跳过或无命令时返回空列表。"""
+    note = re.sub(r"`[^`]*`", "", cell)
+    if re.search(r"(?:^|[，,。；;（(])\s*跳过\s*(?:$|[，,。；;）)])", note):
+        return []
+    commands = []
+    for match in re.finditer(r"`([^`]*)`", cell):
+        value = match[1].strip()
+        if re.search(r"(?:版本|version)\s*[:：]?\s*$", cell[:match.start()], re.I):
+            continue
+        if value and not re.fullmatch(r"\S+/|v?\d+(?:\.\d+)+", value):
+            commands.append(value)
+    return commands
+
+
+def confirmed_commands(text: str) -> tuple[dict[str, list[str]] | None, str, list[str]]:
+    """返回已确认命令、目录和疑点，缺表或待确认时命令为 None。"""
+    issues = []
+    tables = _command_tables(text)
+    if len(tables) > 1:
+        issues.append("存在多张命令表，请核对执行目录和检查范围")
     rows: dict[str, list[str]] = {}
-    for m in re.finditer(r"^\|\s*([^|\n]+?)\s*\|\s*([^|\n]+?)\s*\|", text, re.M):
-        name, cell = m.group(1).strip(), m.group(2).strip()
-        if name in CI_GATE_ROWS:
-            note = re.sub(r"`[^`]*`", "", cell)
-            skip = re.search(r"(?:^|[，,。；;（(])\s*跳过\s*(?:$|[，,。；;）)])", note)
-            commands = [] if skip else re.findall(r"`([^`]+)`", cell)
-            rows[name] = [c.strip() for c in commands if c.strip() and not re.fullmatch(r"\S+/", c.strip())]
-    return rows or None
+    for _, block in tables:
+        for line in block.splitlines():
+            cells = re.split(r"(?<!\\)\|", line.strip())
+            name = cells[1].strip()
+            if name not in CI_GATE_ROWS:
+                continue
+            cell = cells[2].replace(r"\|", "|") if len(cells) > 2 else ""
+            if cell.count("`") % 2 or not cell.strip():
+                issues.append(f"命令表中「{name}」内容不完整，请核对")
+            commands = _cell_commands(cell)
+            if name in rows and set(rows[name]) != set(commands):
+                issues.append(f"命令表中「{name}」重复且冲突，请核对")
+            rows[name] = list(dict.fromkeys(rows.get(name, []) + commands))
+    heading = tables[0][0] if len(tables) == 1 and rows else ""
+    directory = re.search(r"命令表[（(]在\s*`([^\n`]+)`\s*下执行", heading)
+    return rows or None, directory[1] if directory else ".", list(dict.fromkeys(issues))
 
 
 def ci_missing_gates(root: Path, files: list[str], *, notices: list[str] | None = None,
@@ -1418,14 +1463,14 @@ def ci_missing_gates(root: Path, files: list[str], *, notices: list[str] | None 
             return [], "检测到其他 CI 配置，仅自动巡检 GitHub Actions"
         return ["未配置 GitHub Actions 工作流（.github/workflows/）"], None
     text = _read(root, "AGENTS.md") if (root / "AGENTS.md").is_file() else ""
-    table = confirmed_commands(text)
+    table, directory, issues = confirmed_commands(text)
     fallback = table is None
     if fallback:
         table = {"ruff": ["ruff check"]} if has_python(files) else {}
     if not is_source_repo(root):
         table[f"{NAME} check"] = [f"{NAME} check"]
-    heading = None if fallback else re.search(r"命令表[（(]在\s*`([^\n`]+)`\s*下执行", text)
-    return ci_steps.missing_gates(root, workflow_files, table, fallback, heading[1] if heading else ".", notices, environments), None
+    missing = ci_steps.missing_gates(root, workflow_files, table, fallback, directory, notices, environments)
+    return issues + missing, None
 
 
 def ci_version_mismatch(root: Path, files: list[str], sel: Selection) -> list[str]:

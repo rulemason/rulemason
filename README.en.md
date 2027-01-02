@@ -313,7 +313,11 @@ The read-only CI audit compares test commands and their scope. Collection and ve
 
 Ruff file lists, settings queries and help, including `rulemason check --help`, do not count as checks. Review changes to rule selection, exclusions or configuration. Output formatting and `rulemason check --json` preserve coverage.
 
+The audit prefers the table under the command heading and accepts a standalone legacy table. It ignores fenced examples and HTML comments. Conflicting rows retain identifiable commands and prompt a review.
+
 The CI test environment finding locates `PYTEST_ADDOPTS` without printing its value. Job settings override workflow settings and step settings override both. An empty string clears inherited options. Collection alone does not run tests. Review filters, expressions and nonempty inline assignments manually.
+
+For checks piped into other commands, the audit considers workflow, job and step shell settings and direct pipefail switches. Verify dynamic settings manually. Direct echo or printf fallbacks are flagged without exposing their arguments.
 
 The audit separates events and target branches or tags. Review complex filters manually. A separate notice locates jobs or steps allowing failure, direct `|| true` fallbacks, and Ruff’s `--exit-zero`. Check the actual workflow and branch protection to determine the effect on merging.
 

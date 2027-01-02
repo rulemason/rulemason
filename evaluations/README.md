@@ -1,6 +1,12 @@
 # 规则行为对照
 
-仅供本仓库维护者手动使用。准备读取本地 Git 标签和候选规则，回放只读留存记录，不调用客户端。离线测试用 `uv run pytest evaluations`，不进入默认测试和分发包。
+本目录的离线回归只验证评估程序，不调用模型，不计入默认测试，也不随安装包分发。真实行为对照由维护者另行安排。
+
+## 离线回归
+
+- PR、main 推送和标签发布构建在默认测试后单独运行 `uv run pytest -q evaluations/test_removed_page_keys.py evaluations/test_verification_rounds.py`。这两份测试使用合成数据，浅克隆即可执行。断言失败会阻断相应任务，试验评分不参与发布判断。
+- 在本地单独运行 `uv run pytest -q evaluations/test_behavior.py` 核对行为评估程序。完整运行需要 v0.8.57、v0.8.58、v0.8.59 和 v0.8.60 四个本地 Git 标签及对应的规则文件。若所选案例缺少可用标签，测试会列出缺项并以退出码 4 停止，不会自动获取历史。补齐后重跑。
+- 本地历史齐全时，使用 `uv run pytest -q evaluations` 运行两组。只收集用例无需标签。
 
 ## 先定题，再运行
 

@@ -38,6 +38,7 @@ class Step(BaseModel):
     condition: bool | str = Field(True, alias="if")
     allow_failure: bool | str = Field(False, alias="continue-on-error")
     run: str = ""
+    shell: str = ""
     uses: str = ""
     directory: str = Field("", alias="working-directory")
     pytest_env: PytestEnv | None = Field(None, alias="env")
@@ -69,6 +70,7 @@ class Step(BaseModel):
 
 
 class Job(Step):
+    runner: Any = Field(None, alias="runs-on")
     steps: list[Step] = Field(default_factory=list)
     defaults: dict[str, dict[str, str]] = Field(default_factory=dict)
     using: str = ""
@@ -158,15 +160,28 @@ def _pytest_entry(tokens: tuple[str, ...]) -> bool:
     return tokens[:1] == ("pytest",) or tokens == ("make", "test")
 
 
-def _tokens(words: list[str]) -> tuple[tuple[str, ...], PytestEnv | None]:
-    """返回去包装的命令与行内环境类别，未赋值或非 pytest 时类别为空。"""
+@dataclass(frozen=True)
+class _Segment:
+    words: list[str]
+    op: str
+    override: PytestEnv | None
+
+
+def _segment(words: list[str], op: str) -> _Segment:
+    """去掉行内赋值，保留实际命令以区分 shell 内置命令与模块调用。"""
     override = None
     while words and re.match(r"^[A-Za-z_]\w*=", words[0]):
         if words[0].startswith("PYTEST_ADDOPTS="):
             override = PytestEnv.CLEAR if words[0] == "PYTEST_ADDOPTS=" else PytestEnv.UNCERTAIN
         words = words[1:]
         if not words:
-            return (":",), None  # 单独赋值也结束一条命令，不能让短路状态延续到下一行。
+            return _Segment([":"], op, None)  # 单独赋值也结束一条命令，不能让短路状态延续到下一行。
+    return _Segment(words, op, override)
+
+
+def _tokens(part: _Segment) -> tuple[tuple[str, ...], PytestEnv | None]:
+    """返回去包装的命令与行内环境类别，未赋值或非 pytest 时类别为空。"""
+    words = part.words
     if words[:2] == ["uv", "run"]:
         words = words[2:]
         # 只跳过不带值且不切换工作目录的执行选项，保留命令自身参数。
@@ -177,7 +192,7 @@ def _tokens(words: list[str]) -> tuple[tuple[str, ...], PytestEnv | None]:
     if words[:2] in (["python", "-m"], ["python3", "-m"]):
         words = words[2:]
     tokens = tuple(words)
-    return tokens, override if _pytest_entry(tokens) else None
+    return tokens, part.override if _pytest_entry(tokens) else None
 
 
 def _invocation(tokens: tuple[str, ...], cwd: str, state: State) -> Command:
@@ -257,35 +272,202 @@ def _cd(directory: str, target: str, active: State) -> str:
     return posixpath.normpath(posixpath.join(directory, target))
 
 
-def _failure_reason(words: tuple[str, ...], op: str, following: tuple[str, ...]) -> str:
-    """返回命令明确忽略失败的依据，空串表示未识别。"""
-    reasons = []
-    if op == "||" and following in (("true",), (":",)):
-        reasons.append("|| " + following[0])
-    if words[:2] == ("ruff", "check") and "--exit-zero" in words:
-        reasons.append("--exit-zero")
-    return "、".join(reasons)
+def _shell_pipefail(shell: str) -> bool | None:
+    """显式 bash 默认开启，简单模板按参数识别，未知外壳返回 None。"""
+    if shell == "bash":
+        return True
+    if shell == "sh":
+        return False
+    match = re.fullmatch(r"(?:/[^ ]*/)?(?:bash|sh)(?: --noprofile| --norc| -[eux]+)*(?: -[eux]*o (pipefail))? \{0\}", shell)
+    return bool(match[1]) if match else None
 
 
-def _commands(script: str, directory: str, state: State) -> list[Command]:
+def _exit_status(words: list[str], previous_ok: bool | None) -> bool | None:
+    """沿用上次状态或取 Bash 有符号十进制退出码的低八位，动态参数返回 None。"""
+    if words[1:] in ([], ["$?"], ["${?}"]):
+        return previous_ok
+    status = words[1]
+    if not re.fullmatch(r"[+-]?[0-9]+", status):
+        return None
+    digits = status.lstrip("+-").lstrip("0") or "0"
+    if len(digits) > 19:
+        return False
+    limit = 2**63 if status.startswith("-") else 2**63 - 1
+    value = int(digits)
+    return value <= limit and value % 256 == 0
+
+
+_SUCCESS_COMMANDS = {"true", ":", "echo", "printf"}
+
+
+def _fallback_reason(words: list[str]) -> str:
+    """只报告直接回退，空串表示未识别。"""
+    if words[:1] == ["exit"]:
+        return "|| exit 0" if words == ["exit", "0"] else "需核实回退退出状态"
+    if words[0] in _SUCCESS_COMMANDS:
+        return "|| " + words[0]
+    return ""
+
+
+def _command_status(words: list[str], previous_ok: bool | None) -> bool | None:
+    """简单命令的成功状态，未知命令保留两条路径。"""
+    if words[0] == "exit":
+        return _exit_status(words, previous_ok)
+    if words[0] in _SUCCESS_COMMANDS:
+        return True
+    if words[0] == "false":
+        return False
+    return None
+
+
+@dataclass(frozen=True)
+class _Pipeline:
+    indices: list[int]
+    first: list[str]
+    op: str
+    pipefail: bool | None
+    success: bool | None
+    first_ok: bool | None
+
+    def exits_shell(self) -> bool:
+        return len(self.indices) == 1 and self.op != "&" and self.first[0] == "exit"
+
+    def exit_path(self, previous_ok: bool) -> bool | None:
+        """直接退出时返回成功可能，None 表示需要上一个实际管道的首段状态。"""
+        if self.first == ["exit", "${PIPESTATUS[0]}"]:
+            return None
+        return _exit_status(self.first, previous_ok) is not False
+
+    def chain_result(self, passed: bool | None, failed: bool | None, previous_ok: bool) -> bool | None:
+        """判断执行本管道后能否成功结束。路径为 None 时回传最后实际执行的管道首段状态。"""
+        if self.exits_shell():
+            return self.exit_path(previous_ok)
+        if passed is None:
+            passed = self.first_ok is not False
+        if failed is None:
+            failed = len(self.indices) > 1 and self.first_ok is not False
+        # -e 下末段实际执行失败会结束步骤。短路跳过末段时则可以继续到分号后的退出。
+        if self.op not in ("&&", "||"):
+            failed = False
+        if self.success is None:
+            return passed or failed
+        return passed if self.success else failed
+
+
+def _pipeline_status(statuses: list[bool | None], pipefail: bool | None) -> bool | None:
+    """末段失败必定失败。其余按可见的 pipefail 设置判断，无法确定时返回 None。"""
+    if pipefail is False or statuses[-1] is False:
+        return statuses[-1]
+    if pipefail and False in statuses:
+        return False
+    return True if all(statuses) else None
+
+
+def _pipelines(segments: list[_Segment], pipefail: bool | None) -> list[_Pipeline]:
+    # 1. 命令替换不改变外层命令链。用原位置关联检查与提示。
+    result = []
+    indices = []
+    statuses = []
+    previous = ""
+    for i, part in enumerate(segments):
+        if part.op == "substitution":
+            continue
+        indices.append(i)
+        # 管道右段的 $? 不能用上游检查或外层短路条件的状态代替。
+        previous_ok = previous == "&&" if len(indices) == 1 else None
+        success = _command_status(part.words, previous_ok)
+        if len(indices) > 1 and part.words[0] in ("cat", "tee"):
+            success = True  # 按收集输出成功的场景判断上游失败是否丢失。
+        statuses.append(success)
+        if part.op == "|":
+            continue
+
+        # 2. 只有当前 shell 的设置能传到后续管道。
+        if len(indices) == 1 and part.op != "&" and part.words[0] == "set" and "pipefail" in part.words:
+            pipefail = _set_pipefail(part, previous)
+        status = _pipeline_status(statuses, pipefail)
+        result.append(_Pipeline(indices, segments[indices[0]].words, part.op, pipefail, status, statuses[0]))
+        previous = part.op
+        indices = []
+        statuses = []
+    return result
+
+
+def _upstream_reason(pipe: _Pipeline, passed: bool | None, reason: str, first: bool) -> str:
+    """管道成功时可能丢失上游失败，管道失败时才进入直接回退。"""
+    if pipe.pipefail is True or pipe.success is False:
+        return reason
+    if passed is None:
+        passed = not first and pipe.first_ok is not False
+    if passed:
+        return "未开启 pipefail" if pipe.pipefail is False else "需核实 pipefail 设置"
+    if pipe.pipefail is None or pipe.success is None:
+        return reason
+    return ""
+
+
+def _pipeline_reasons(segments: list[_Segment], pipefail: bool | None) -> list[str]:
+    reasons = [""] * len(segments)
+    passed, failed = True, False
+    following = None
+    for pipe in reversed(_pipelines(segments, pipefail)):
+        # 1. 从右向左推算本管道成功或失败时整条链能否成功。短路时保留原状态对应的路径。
+        reason = ""
+        if following and pipe.op == "&&":
+            passed = following.chain_result(passed, failed, previous_ok=True)
+        elif following and pipe.op == "||":
+            failed = following.chain_result(passed, failed, previous_ok=False)
+            if failed is not False:
+                reason = _fallback_reason(following.first)
+        elif following and pipe.op == ";" and following.exits_shell():
+            passed = following.exit_path(True)
+            failed = following.exit_path(False)
+        else:
+            passed, failed = True, False
+
+        # 2. 两条路径分别判断是否回传首段。执行过回退命令会更新 PIPESTATUS。
+        for i in pipe.indices:
+            first = i == pipe.indices[0]
+            fallback = reason
+            if failed is None and (first or pipe.first_ok is False):
+                fallback = ""
+            if i == pipe.indices[-1]:
+                reasons[i] = fallback
+            else:
+                reasons[i] = _upstream_reason(pipe, passed, fallback, first)
+        following = pipe
+    return reasons
+
+
+def _set_pipefail(part: _Segment, previous: str) -> bool | None:
+    """静态识别独立设置，条件或复合设置返回 None。"""
+    if previous in ("&&", "||", "|"):
+        return None
+    if len(part.words) == 3 and part.words[2] == "pipefail" and re.fullmatch(r"[-+][eux]*o", part.words[1]):
+        return part.words[1].startswith("-")
+    return None
+
+
+def _commands(script: str, directory: str, state: State, shell: str = "") -> list[Command]:
     # 1. 只解释简单命令链，复杂控制流单列。
     if "<<" in script or '`' in script or re.search(r"(?m)^\s*(if|for|while|case|exit|return)\b", script):
         return [Command((), directory, min(state, State.UNKNOWN))]
     result = []
     active = state
-    segments = [(*_tokens(words), op) for line in script.replace("\\\n", " ").splitlines()
+    segments = [_segment(words, op) for line in script.replace("\\\n", " ").splitlines()
                 for words, op in _segments(line) if words or op == "substitution"]
-    for index, (words, override, op) in enumerate(segments):
+    reasons = _pipeline_reasons(segments, _shell_pipefail(shell))
+    for part, warning in zip(segments, reasons, strict=True):
+        words, override = _tokens(part)
+        op = part.op
         if op == "substitution":
             result.append(replace(_invocation(words, directory, min(active, State.UNKNOWN)), pytest_env=override))
             continue
         if words[:1] == ("cd",) and len(words) == 2:
             directory = _cd(directory, words[1], active)
         else:
-            following = ()
-            if index + 1 < len(segments) and segments[index + 1][2] != "substitution":
-                following = segments[index + 1][0]
-            warning = _failure_reason(words, op, following)
+            if words[:2] == ("ruff", "check") and "--exit-zero" in words:
+                warning = "、".join(filter(None, (warning, "--exit-zero")))
             result.append(replace(_invocation(words, directory, active), warning=warning, pytest_env=override))
         if op == "&&" and words == ("false",):
             active = State.DISABLED
@@ -305,9 +487,12 @@ def _allow_reason(step: Step) -> str:
 
 
 def _steps(root: Path, job: Job, parent: State, directory: str, stack: tuple[Path, ...],
-           inherited: PytestEnv | None) -> list[Command]:
+           inherited: PytestEnv | None, default_shell: str = "") -> list[Command]:
     # 1. 合并工作流、任务和单步默认目录及条件。
     state = job.state(parent)
+    shell = job.defaults.get("run", {}).get("shell", default_shell)
+    if not shell and isinstance(job.runner, str) and job.runner.startswith(("ubuntu-", "macos-")):
+        shell = "bash -e {0}"
     cwd = job.defaults.get("run", {}).get("working-directory", directory)
     commands = []
     if job.uses:
@@ -322,7 +507,7 @@ def _steps(root: Path, job: Job, parent: State, directory: str, stack: tuple[Pat
                 location += f" {step.uses}"
                 items = _local_action(root, step.uses, active, stack, env)
             elif step.run:
-                items = _commands(step.run, path, active)
+                items = _commands(step.run, path, active, step.shell or shell)
             else:
                 continue
             for item in items:
@@ -362,11 +547,12 @@ def _scopes(root: Path, files: list[str]) -> dict[str, list[Command]]:
     for file in sorted(files):
         try:
             flow = _load_workflow(root, root / file)
-            default = flow.defaults.get("run", {}).get("working-directory", ".")
+            defaults = flow.defaults.get("run", {})
             commands = [
                 replace(c, location=f"{file} {name} {c.location}")
                 for name, job in (flow.jobs or {"": flow}).items()
-                for c in _steps(root, job, State.PRESENT, default, (), flow.pytest_env)
+                for c in _steps(root, job, State.PRESENT, defaults.get("working-directory", "."), (),
+                                flow.pytest_env, defaults.get("shell", ""))
             ]
             for scope in sorted(_events(flow, file), key=lambda s: s.label):
                 groups[scope].extend(commands)

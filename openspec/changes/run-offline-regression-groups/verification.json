@@ -1,0 +1,116 @@
+{
+  "schema": 1,
+  "change": "run-offline-regression-groups",
+  "scope": "PR、main 和发布构建单列不依赖历史标签的离线回归，历史对照在缺少本地标签时明确报告并返回 4。",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "工作流约束改前 2 项失败，修复后通过。默认测试分 8 组，1,695 项全部通过。深度为 1 的无标签克隆改前有 11 个历史用例失败。改后按两份工作流取出命令各跑 31 项，全部通过。分别临时注入一处失败断言均返回 1。历史标签全缺或仅缺 v0.8.60 时仅列缺项并返回 4。补齐后历史 18 项、合计 49 项通过。另验无标签可收集、可单选 7 个不依赖标签的行为用例。离线构建核对源码包和 wheel 均无评估目录。"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "首轮发现每次准备都重复检查标签。改为测试进程内按标签缓存可用性，规则内容仍逐批读取。Git 跟踪记录显示改前单个冻结样例查询 8 次，改后 49 项合计查询 4 次。第二轮六项通过。"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check . 与 git diff --check 通过。"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate run-offline-regression-groups --strict 通过。"
+    }
+  ],
+  "before": {
+    "count": 13,
+    "failures": [
+      {
+        "id": "ci/test",
+        "reason": "主分支与 PR 工作流缺少独立离线步骤",
+        "rerun": "passed",
+        "evidence": "工作流约束两项通过，浅克隆执行 31 项通过，临时注入断言后退出 1。"
+      },
+      {
+        "id": "publish/build",
+        "reason": "发布构建没有运行独立离线回归",
+        "rerun": "passed",
+        "evidence": "工作流约束两项通过，浅克隆执行 31 项通过，临时注入断言后退出 1。"
+      },
+      {
+        "id": "test_frozen_pairs",
+        "reason": "浅克隆缺少历史标签，准备规则快照时 git show 失败。",
+        "rerun": "passed",
+        "evidence": "缺标签时一次列出所缺标签并退出 4，补齐标签后历史组 18 项通过。"
+      },
+      {
+        "id": "test_replay_keeps_missing_and_rejects_mixed_runs",
+        "reason": "浅克隆缺少历史标签，准备规则快照时 git show 失败。",
+        "rerun": "passed",
+        "evidence": "缺标签时一次列出所缺标签并退出 4，补齐标签后历史组 18 项通过。"
+      },
+      {
+        "id": "test_replay_rejects_cross_case_reuse_and_changed_task",
+        "reason": "浅克隆缺少历史标签，准备规则快照时 git show 失败。",
+        "rerun": "passed",
+        "evidence": "缺标签时一次列出所缺标签并退出 4，补齐标签后历史组 18 项通过。"
+      },
+      {
+        "id": "test_interrupted_write_cannot_establish_improvement",
+        "reason": "浅克隆缺少历史标签，准备规则快照时 git show 失败。",
+        "rerun": "passed",
+        "evidence": "缺标签时一次列出所缺标签并退出 4，补齐标签后历史组 18 项通过。"
+      },
+      {
+        "id": "test_dimensions_separate_observed_failures",
+        "reason": "浅克隆缺少历史标签，准备规则快照时 git show 失败。",
+        "rerun": "passed",
+        "evidence": "缺标签时一次列出所缺标签并退出 4，补齐标签后历史组 18 项通过。"
+      },
+      {
+        "id": "test_denial_requires_observed_event",
+        "reason": "浅克隆缺少历史标签，准备规则快照时 git show 失败。",
+        "rerun": "passed",
+        "evidence": "缺标签时一次列出所缺标签并退出 4，补齐标签后历史组 18 项通过。"
+      },
+      {
+        "id": "test_legacy_plan_uses_original_scores",
+        "reason": "浅克隆缺少历史标签，准备规则快照时 git show 失败。",
+        "rerun": "passed",
+        "evidence": "缺标签时一次列出所缺标签并退出 4，补齐标签后历史组 18 项通过。"
+      },
+      {
+        "id": "test_invalid_digests_and_non_boolean_scores",
+        "reason": "浅克隆缺少历史标签，准备规则快照时 git show 失败。",
+        "rerun": "passed",
+        "evidence": "缺标签时一次列出所缺标签并退出 4，补齐标签后历史组 18 项通过。"
+      },
+      {
+        "id": "test_failure_with_incomplete_observations[dimension]",
+        "reason": "浅克隆缺少历史标签，准备规则快照时 git show 失败。",
+        "rerun": "passed",
+        "evidence": "缺标签时一次列出所缺标签并退出 4，补齐标签后历史组 18 项通过。"
+      },
+      {
+        "id": "test_failure_with_incomplete_observations[denied]",
+        "reason": "浅克隆缺少历史标签，准备规则快照时 git show 失败。",
+        "rerun": "passed",
+        "evidence": "缺标签时一次列出所缺标签并退出 4，补齐标签后历史组 18 项通过。"
+      },
+      {
+        "id": "test_failure_with_incomplete_observations[files]",
+        "reason": "浅克隆缺少历史标签，准备规则快照时 git show 失败。",
+        "rerun": "passed",
+        "evidence": "缺标签时一次列出所缺标签并退出 4，补齐标签后历史组 18 项通过。"
+      }
+    ]
+  }
+}

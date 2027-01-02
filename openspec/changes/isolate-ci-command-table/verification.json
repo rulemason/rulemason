@@ -1,0 +1,122 @@
+{
+  "schema": 1,
+  "change": "isolate-ci-command-table",
+  "scope": "按可见命令表和所属目录核对 CI，示例不能覆盖真实要求，冲突保留可确认的命令并提示复核。",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "初测 10 项失败，首轮专项 194 项通过。独立审查追加两个反例，修复后专项 196 项通过。最终全量按唯一用例分 8 组，1,656 项全部通过。隔离项目中已确认表报告缺测，真正待确认表保留默认推断，工作流和命令表文件均未改写。发布复核新增 2 项改前失败。待确认的有标题表先排除，再选已确认表。两种顺序的旧表均可检测到缺失测试。复跑 CI 专项 244 项、默认测试 1,706 项、离线评估 49 项全部通过。"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "首轮复现行间注释截断表格、待确认表干扰已确认表的目录。区分真实空行和纯注释行，并在判断表格数量前排除待确认表。第二轮六项通过。发布修复经第二轮独立复核，六项通过。"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check . 与 git diff --check 通过。"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate isolate-ci-command-table --strict 通过。"
+    }
+  ],
+  "before": {
+    "count": 14,
+    "failures": [
+      {
+        "id": "围栏",
+        "reason": "反引号围栏内的跳过行覆盖测试",
+        "rerun": "passed",
+        "evidence": "CI 专项 196 项通过。"
+      },
+      {
+        "id": "待确认示例",
+        "reason": "波浪线围栏内的确认提示取消真实表",
+        "rerun": "passed",
+        "evidence": "CI 专项 196 项通过。"
+      },
+      {
+        "id": "注释",
+        "reason": "注释中的跳过行覆盖测试",
+        "rerun": "passed",
+        "evidence": "CI 专项 196 项通过。"
+      },
+      {
+        "id": "其他章节",
+        "reason": "其他章节的同名行覆盖测试",
+        "rerun": "passed",
+        "evidence": "CI 专项 196 项通过。"
+      },
+      {
+        "id": "后续表",
+        "reason": "后续无标题表覆盖命令",
+        "rerun": "passed",
+        "evidence": "CI 专项 196 项通过。"
+      },
+      {
+        "id": "目录与版本",
+        "reason": "示例目录和版本号影响巡检",
+        "rerun": "passed",
+        "evidence": "CI 专项 196 项通过。"
+      },
+      {
+        "id": "重复跳过",
+        "reason": "重复行以跳过覆盖命令",
+        "rerun": "passed",
+        "evidence": "CI 专项 196 项通过。"
+      },
+      {
+        "id": "重复命令",
+        "reason": "重复行只保留最后一项",
+        "rerun": "passed",
+        "evidence": "CI 专项 196 项通过。"
+      },
+      {
+        "id": "转义管道",
+        "reason": "转义管道截断同一格中的命令",
+        "rerun": "passed",
+        "evidence": "CI 专项 196 项通过。"
+      },
+      {
+        "id": "未闭合",
+        "reason": "未闭合的命令没有提示",
+        "rerun": "passed",
+        "evidence": "CI 专项 196 项通过。"
+      },
+      {
+        "id": "复审行间注释",
+        "reason": "注释隔断同一张表",
+        "rerun": "passed",
+        "evidence": "CI 专项 196 项通过。"
+      },
+      {
+        "id": "复审目录",
+        "reason": "待确认表导致实际目录退回根目录",
+        "rerun": "passed",
+        "evidence": "CI 专项 196 项通过。"
+      },
+      {
+        "id": "发布复核/待确认表在前",
+        "reason": "带标题的待确认表先于旧表时遮盖旧表",
+        "rerun": "passed",
+        "evidence": "修复后 CI 专项 244 项通过。"
+      },
+      {
+        "id": "发布复核/待确认表在后",
+        "reason": "后置的待确认表遮盖旧表",
+        "rerun": "passed",
+        "evidence": "修复后 CI 专项 244 项通过。"
+      }
+    ]
+  }
+}
