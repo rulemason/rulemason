@@ -1405,9 +1405,10 @@ def _command_tables(text: str) -> list[tuple[str, str]]:
         heading = prose[:match.start()].rstrip().rpartition("\n")[2]
         if not re.search(r"命令表(?:[（(：:]|\s*$)", heading):
             heading = ""
+        if UNCONFIRMED_TABLE in heading or UNCONFIRMED_TABLE in block:
+            continue
         tables.append((heading, block))
-    selected = [(title, block) for title, block in tables if title] or tables
-    return [(title, block) for title, block in selected if UNCONFIRMED_TABLE not in title and UNCONFIRMED_TABLE not in block]
+    return [(title, block) for title, block in tables if title] or tables
 
 
 def _cell_commands(cell: str) -> list[str]:

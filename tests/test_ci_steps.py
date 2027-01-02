@@ -623,6 +623,15 @@ def test_table_comment_between_rows(tmp_path):
     ]
 
 
+@pytest.mark.parametrize("pending_first", [True, False])
+def test_pending_table_with_legacy_table(tmp_path, pending_first):
+    pending = "本项目命令表（自动识别，请确认）：\n| 测试 | `pnpm test` |"
+    legacy = "| 测试 | `pytest` |"
+    table = "\n\n".join([pending, legacy] if pending_first else [legacy, pending])
+    assert inspect_ci(tmp_path, workflow("- run: rulemason check"), table) == ["PR：缺少测试（命令表：pytest）"]
+    assert inspect_ci(tmp_path, workflow("- run: pytest\n- run: rulemason check"), table) == []
+
+
 def test_table_pending_near_confirmed(tmp_path):
     table = ("本项目命令表（自动识别，请确认）：\n| 测试 | `pnpm test` |\n"
              "本项目命令表（在 `api` 下执行）：\n| 测试 | `pytest` |")
@@ -705,6 +714,15 @@ def test_pipeline_scope(tmp_path):
     ("pytest || echo problem; exit 1", False),
     ("pytest || echo failed; exit 1 | cat", True),
     ("pytest | cat; exit 1 | cat", True),
+    ('pytest || echo failed; echo "$(exit 1)"', True),
+    ('pytest | cat; echo "$(exit 1)"', True),
+    ("pytest | cat | cat; exit 1", False),
+    ("pytest | cat | cat; exit ${PIPESTATUS[0]}", False),
+    ("echo ok | pytest | cat; exit ${PIPESTATUS[0]}", True),
+    ("echo ok | pytest | cat | cat; exit 1", False),
+    ("pytest | cat | cat; exit 1 | cat", True),
+    ("pytest | cat | cat || echo failed; exit 1", False),
+    ("pytest | cat | cat || echo failed; exit 1 | cat", True),
 ])
 def test_explicit_exit_after_pipeline(tmp_path, script, warning):
     assert not inspect_ci(tmp_path, workflow(f"- run: {script}\n- run: rulemason check"), "| 测试 | `pytest` |")

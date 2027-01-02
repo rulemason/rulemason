@@ -294,24 +294,30 @@ def _fallback_reason(following: _Segment) -> str:
     return ""
 
 
-def _explicit_failure(segments: list[_Segment], index: int) -> bool:
-    """识别紧跟简单回退的非零退出和显式传回第一段状态的管道。"""
-    if index + 2 >= len(segments) or segments[index + 1].op != ";":
-        return False
-    # 管道或后台任务里的 exit 不能证明当前步骤会以失败结束。
-    if segments[index + 2].op in ("|", "&"):
-        return False
-    command = segments[index + 2].words
-    if command == ["exit", "1"]:
-        return True
-    return (segments[index].op == "|" and (not index or segments[index - 1].op != "|")
-            and command == ["exit", "${PIPESTATUS[0]}"])
+def _propagated_failures(segments: list[_Segment]) -> set[int]:
+    """返回由当前 shell 显式传递失败的管道上游与回退命令位置。"""
+    propagated = set()
+    for index, part in enumerate(segments):
+        # 子进程里的退出不能决定当前步骤的结果。
+        if not index or segments[index - 1].op != ";" or part.op in ("|", "&", "substitution"):
+            continue
+        # 无条件失败覆盖回退之前的整条管道，PIPESTATUS 仅对应紧邻的管道。
+        unconditional = part.words == ["exit", "1"]
+        operators = ("|", "||", "&&") if unconditional else ("|",)
+        start = index - 1
+        while start and segments[start - 1].op in operators:
+            start -= 1
+        if unconditional:
+            propagated.update(range(start, index - 1))
+        elif start < index - 1 and part.words == ["exit", "${PIPESTATUS[0]}"]:
+            propagated.add(start)
+    return propagated
 
 
 def _pipeline_reasons(segments: list[_Segment], pipefail: bool | None) -> list[str]:
     # 1. 末端的直接回退作用于整条管道。
     reasons = [""] * len(segments)
-    propagated = {i for i in range(len(segments)) if _explicit_failure(segments, i)}
+    propagated = _propagated_failures(segments)
     for i in reversed(range(len(segments) - 1)):
         if i in propagated:
             continue
