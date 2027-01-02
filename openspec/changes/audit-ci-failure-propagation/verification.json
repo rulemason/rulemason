@@ -1,0 +1,194 @@
+{
+  "schema": 1,
+  "change": "audit-ci-failure-propagation",
+  "scope": "巡检分开报告检查覆盖和失败处理。识别直接回退、管道设置及显式失败退出，提示只包含位置和固定原因。",
+  "required": [
+    "tests",
+    "review",
+    "ruff",
+    "spec"
+  ],
+  "checks": [
+    {
+      "id": "tests",
+      "status": "passed",
+      "evidence": "初测 11 项失败，补充显式退出 2 项失败，独立审查及追加修复期间另复现 13 项失败。最终 CI 专项 233 项通过，默认测试按唯一用例分 8 组，1,693 项全部通过。另用本地 Bash 在两种管道设置下对照 12 个样例，共 24 组结果均与静态提示相符，未回显变量内容。"
+    },
+    {
+      "id": "review",
+      "status": "passed",
+      "evidence": "首轮修复退出命令接管道时的漏报。第二轮发现命令替换、后台任务和赋值前缀影响判断。共同错误是把子进程状态和去包装后的命令当成当前 shell 的直接行为。获授权后补测双向开关、直接回退和显式退出，统一提取赋值前缀，区分模块调用。追加复核六项通过。"
+    },
+    {
+      "id": "ruff",
+      "status": "passed",
+      "evidence": "uv run ruff check . 与 git diff --check 通过。"
+    },
+    {
+      "id": "spec",
+      "status": "passed",
+      "evidence": "openspec validate audit-ci-failure-propagation --strict 通过。"
+    }
+  ],
+  "before": {
+    "count": 26,
+    "failures": [
+      {
+        "id": "默认管道",
+        "reason": "未指定 Linux 外壳时未识别管道",
+        "rerun": "passed",
+        "evidence": "CI 专项 219 项通过。"
+      },
+      {
+        "id": "显式模板",
+        "reason": "显式 bash -e 忽略了管道风险",
+        "rerun": "passed",
+        "evidence": "CI 专项 219 项通过。"
+      },
+      {
+        "id": "直接关闭",
+        "reason": "未识别关闭 pipefail",
+        "rerun": "passed",
+        "evidence": "CI 专项 219 项通过。"
+      },
+      {
+        "id": "管道回退",
+        "reason": "开启 pipefail 后的直接 true 回退未提示",
+        "rerun": "passed",
+        "evidence": "CI 专项 219 项通过。"
+      },
+      {
+        "id": "直接打印",
+        "reason": "直接打印 echo 未提示",
+        "rerun": "passed",
+        "evidence": "CI 专项 219 项通过。"
+      },
+      {
+        "id": "格式打印",
+        "reason": "直接打印 printf 未提示",
+        "rerun": "passed",
+        "evidence": "CI 专项 219 项通过。"
+      },
+      {
+        "id": "动态外壳",
+        "reason": "动态 shell 未提示核实",
+        "rerun": "passed",
+        "evidence": "CI 专项 219 项通过。"
+      },
+      {
+        "id": "自定义模板",
+        "reason": "自定义 shell 未提示核实",
+        "rerun": "passed",
+        "evidence": "CI 专项 219 项通过。"
+      },
+      {
+        "id": "条件开关",
+        "reason": "有条件的设置未提示管道风险",
+        "rerun": "passed",
+        "evidence": "CI 专项 219 项通过。"
+      },
+      {
+        "id": "任务覆盖",
+        "reason": "任务覆盖默认 shell 后未提示",
+        "rerun": "passed",
+        "evidence": "CI 专项 219 项通过。"
+      },
+      {
+        "id": "步骤隔离",
+        "reason": "另一独立步骤的管道未提示",
+        "rerun": "passed",
+        "evidence": "CI 专项 219 项通过。"
+      },
+      {
+        "id": "退出码传递",
+        "reason": "显式传回首段退出码仍提示",
+        "rerun": "passed",
+        "evidence": "CI 专项 219 项通过。"
+      },
+      {
+        "id": "显式失败",
+        "reason": "打印后明确退出失败仍提示",
+        "rerun": "passed",
+        "evidence": "CI 专项 219 项通过。"
+      },
+      {
+        "id": "复核打印后退出管道",
+        "reason": "退出命令本身处于管道上游仍被当成显式失败",
+        "rerun": "passed",
+        "evidence": "CI 专项 233 项通过。"
+      },
+      {
+        "id": "复核管道后退出管道",
+        "reason": "后一管道的退出命令掩盖前一管道的风险",
+        "rerun": "passed",
+        "evidence": "CI 专项 233 项通过。"
+      },
+      {
+        "id": "替换内开启",
+        "reason": "命令替换内的开启消除当前步骤的风险提示",
+        "rerun": "passed",
+        "evidence": "CI 专项 233 项通过。"
+      },
+      {
+        "id": "后台开启",
+        "reason": "后台开启影响当前步骤",
+        "rerun": "passed",
+        "evidence": "CI 专项 233 项通过。"
+      },
+      {
+        "id": "替换内关闭",
+        "reason": "命令替换内的关闭导致误报",
+        "rerun": "passed",
+        "evidence": "CI 专项 233 项通过。"
+      },
+      {
+        "id": "后台关闭",
+        "reason": "后台关闭影响当前步骤",
+        "rerun": "passed",
+        "evidence": "CI 专项 233 项通过。"
+      },
+      {
+        "id": "赋值与成功",
+        "reason": "带赋值前缀的 true 漏报",
+        "rerun": "passed",
+        "evidence": "CI 专项 233 项通过。"
+      },
+      {
+        "id": "赋值与打印",
+        "reason": "带赋值前缀的 echo 漏报",
+        "rerun": "passed",
+        "evidence": "CI 专项 233 项通过。"
+      },
+      {
+        "id": "多次赋值与打印",
+        "reason": "带多重赋值的 printf 漏报",
+        "rerun": "passed",
+        "evidence": "CI 专项 233 项通过。"
+      },
+      {
+        "id": "带赋值的关闭",
+        "reason": "显式关闭未生效导致漏报",
+        "rerun": "passed",
+        "evidence": "CI 专项 233 项通过。"
+      },
+      {
+        "id": "带赋值的开启",
+        "reason": "显式开启未生效导致误报",
+        "rerun": "passed",
+        "evidence": "CI 专项 233 项通过。"
+      },
+      {
+        "id": "带赋值的退出",
+        "reason": "明确退出后仍提示回退风险",
+        "rerun": "passed",
+        "evidence": "CI 专项 233 项通过。"
+      },
+      {
+        "id": "同名模块",
+        "reason": "Python 同名模块被当作直接打印",
+        "rerun": "passed",
+        "evidence": "CI 专项 233 项通过。"
+      }
+    ]
+  }
+}

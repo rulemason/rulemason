@@ -571,3 +571,145 @@ def test_ruff_multiple_paths(tmp_path, required, actual, label):
     table = f"| ruff | `ruff check {required}` |"
     gaps = inspect_ci(tmp_path, workflow(f"- run: ruff check {actual}\n- run: rulemason check"), table)
     assert gaps == ([f"PR：{label} ruff（命令表：ruff check {required}）"] if label else [])
+
+
+@pytest.mark.parametrize("extra", [
+    "\n```md\n| 测试 | 无，跳过 |\n```",
+    "\n~~~\n本项目命令表（自动识别，请确认）：\n~~~",
+    "\n<!--\n| 测试 | 无，跳过 |\n-->",
+    "\n## 其他示例\n| 步骤 | 说明 |\n|---|---|\n| 测试 | 无，跳过 |",
+    "\n\n| 名称 | 命令 |\n|---|---|\n| 测试 | 无，跳过 |",
+])
+def test_visible_table(tmp_path, extra):
+    table = "本项目命令表：\n\n| 名称 | 命令 |\n|---|---|\n| 测试 | `pytest` |" + extra
+    assert inspect_ci(tmp_path, workflow("- run: rulemason check"), table) == ["PR：缺少测试（命令表：pytest）"]
+    assert inspect_ci(tmp_path, workflow("- run: pytest\n- run: rulemason check"), table) == []
+
+
+def test_table_heading_in_example(tmp_path):
+    table = ("```\n项目命令表（在 `wrong` 下执行）：\n```\n"
+             "本项目命令表（在 `api` 下执行）：\n| 测试 | `pytest`（版本 `3.13`） |")
+    assert inspect_ci(tmp_path, workflow("- run: pytest\n  working-directory: api\n- run: rulemason check"), table) == []
+
+
+@pytest.mark.parametrize("other", ["无，跳过", "`pnpm test`"])
+def test_table_conflict(tmp_path, other):
+    table = f"| 测试 | `pytest` |\n| 测试 | {other} |"
+    result = inspect_ci(tmp_path, workflow("- run: rulemason check"), table)
+    assert any("pytest" in item for item in result)
+    assert any("冲突" in item for item in result)
+    if "pnpm" in other:
+        assert any("pnpm test" in item for item in result)
+
+
+def test_table_escaped_pipe(tmp_path):
+    table = r"| 测试 | `pytest \| tee log`；`pnpm test` |"
+    result = inspect_ci(tmp_path, workflow("- run: rulemason check"), table)
+    assert any("pytest | tee log" in item and "pnpm test" in item for item in result)
+    assert inspect_ci(tmp_path, workflow("- run: pytest | tee log\n- run: pnpm test\n- run: rulemason check"), table) == []
+
+
+def test_table_unclosed_command(tmp_path):
+    table = "| 测试 | `pytest`；`pnpm test |"
+    result = inspect_ci(tmp_path, workflow("- run: rulemason check"), table)
+    assert any("pytest" in item for item in result)
+    assert any("核对" in item for item in result)
+
+
+def test_table_comment_between_rows(tmp_path):
+    table = "本项目命令表：\n| ruff | `ruff check .` |\n<!-- 说明 -->\n| 测试 | `pytest` |"
+    assert inspect_ci(tmp_path, workflow("- run: ruff check .\n- run: rulemason check"), table) == [
+        "PR：缺少测试（命令表：pytest）"
+    ]
+
+
+def test_table_pending_near_confirmed(tmp_path):
+    table = ("本项目命令表（自动识别，请确认）：\n| 测试 | `pnpm test` |\n"
+             "本项目命令表（在 `api` 下执行）：\n| 测试 | `pytest` |")
+    result = inspect_ci(tmp_path, workflow("- run: pytest\n- run: rulemason check"), table)
+    assert any("缺少测试" in item for item in result)
+    assert inspect_ci(tmp_path, workflow("- run: pytest\n  working-directory: api\n- run: rulemason check"), table) == []
+
+
+@pytest.mark.parametrize("shell,script,reason", [
+    ("", "pytest | cat", "未开启 pipefail"),
+    ("bash -e {0}", "pytest | tee private.log", "未开启 pipefail"),
+    ("bash", "pytest | cat", ""),
+    ("bash --noprofile --norc -eo pipefail {0}", "pytest | cat", ""),
+    ("bash", "set +o pipefail; pytest | cat", "未开启 pipefail"),
+    ("bash -e {0}", "set -euo pipefail\npytest | tee private.log", ""),
+    ("bash", "pytest | cat || true", "|| true"),
+    ("bash", "pytest | cat || exit 1", ""),
+    ("bash", "pytest || echo private-value", "|| echo"),
+    ("bash", "pytest || printf '%s' private-value", "|| printf"),
+    ("bash", "pytest || echo failed && exit 1", ""),
+    ("bash", "pytest || exit 1", ""),
+    ("${{ matrix.private }}", "pytest | cat", "核实"),
+    ("custom private {0}", "pytest | tee private.log", "核实"),
+    ("bash -e {0}", "pytest; echo 'x | cat'", ""),
+    ("bash -e {0}", "pytest | cat\nexit ${PIPESTATUS[0]}", ""),
+    ("bash -e {0}", "false && set -o pipefail; pytest | cat", "pipefail"),
+    ("bash -e {0}", 'echo "$(set -o pipefail)"; pytest | cat', "未开启 pipefail"),
+    ("bash -e {0}", "set -o pipefail & pytest | cat", "未开启 pipefail"),
+    ("bash", 'echo "$(set +o pipefail)"; pytest | cat', ""),
+    ("bash", "set +o pipefail & pytest | cat", ""),
+    ("bash", "pytest || FLAG=1 true", "|| true"),
+    ("bash", "pytest || FLAG=private echo failed", "|| echo"),
+    ("bash", "pytest || FLAG=1 OTHER=private printf failed", "|| printf"),
+    ("bash", "pytest || FLAG=private exit 1", ""),
+    ("bash", "FLAG=1 set +o pipefail; pytest | cat", "未开启 pipefail"),
+    ("bash -e {0}", "FLAG=1 set -o pipefail; pytest | cat", ""),
+    ("bash", "pytest || echo failed; FLAG=1 exit 1", ""),
+    ("bash", "pytest || python -m echo", ""),
+])
+def test_ci_pipeline(tmp_path, shell, script, reason):
+    step = "- run: |\n" + indent(script, "    ")
+    if shell:
+        step += "\n  shell: " + shell
+    source = workflow(step + "\n- run: rulemason check")
+    gaps = inspect_ci(tmp_path, source, "| 测试 | `pytest` |")
+    if "PIPESTATUS" not in script:
+        assert not gaps
+    notices = []
+    ci_missing_gates(tmp_path, [".github/workflows/test.yml"], notices=notices)
+    if reason:
+        assert len(notices) == 1 and reason in notices[0]
+        assert "步骤 1" in notices[0] and "private" not in notices[0]
+    else:
+        assert not notices
+
+
+@pytest.mark.parametrize("job,step,expected", [
+    ("", "", False), ("bash -e {0}", "", True), ("bash -e {0}", "bash", False),
+])
+def test_pipeline_defaults(tmp_path, job, step, expected):
+    setting = f"    defaults:\n      run:\n        shell: {job}\n" if job else ""
+    override = f"\n  shell: {step}" if step else ""
+    source = "defaults:\n  run:\n    shell: bash\n" + workflow(
+        "- run: pytest | tee output" + override + "\n- run: rulemason check", condition=setting)
+    assert inspect_ci(tmp_path, source, "| 测试 | `pytest` |") == []
+    report, _ = check.collect(tmp_path)
+    assert bool(dict(report.findings).get("CI 失败处理")) == expected
+
+
+def test_pipeline_scope(tmp_path):
+    source = workflow("- run: |\n    set -o pipefail\n    pytest | cat\n- run: ruff check . | cat\n- run: rulemason check")
+    assert inspect_ci(tmp_path, source) == []
+    notices = []
+    ci_missing_gates(tmp_path, [".github/workflows/test.yml"], notices=notices)
+    assert len(notices) == 1 and "步骤 2" in notices[0] and "ruff" in notices[0]
+
+
+@pytest.mark.parametrize("script,warning", [
+    ("pytest | tee log; exit ${PIPESTATUS[0]}", False),
+    ("pytest || echo problem; exit 1", False),
+    ("pytest || echo failed; exit 1 | cat", True),
+    ("pytest | cat; exit 1 | cat", True),
+])
+def test_explicit_exit_after_pipeline(tmp_path, script, warning):
+    assert not inspect_ci(tmp_path, workflow(f"- run: {script}\n- run: rulemason check"), "| 测试 | `pytest` |")
+    notices = []
+    ci_missing_gates(tmp_path, [".github/workflows/test.yml"], notices=notices)
+    assert bool(notices) == warning
+    if warning:
+        assert len(notices) == 1 and "测试" in notices[0]

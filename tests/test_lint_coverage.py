@@ -124,3 +124,20 @@ def test_ci_and_publish_share_required_checks():
     assert run["env"]["RULEMASON_CI_ESLINT"]
     for key in ("NODE_PATH", "RULEMASON_CI_NODE", "RULEMASON_CI_ESLINT"):
         assert any(line.startswith(f'echo "{key}=') and '>> "$GITHUB_ENV"' in line for line in run["run"].splitlines())
+
+
+@pytest.mark.parametrize("workflow,job", [("ci", "test"), ("publish", "build")])
+def test_offline_regression_step(workflow, job):
+    path = SOURCE_ROOT / f".github/workflows/{workflow}.yml"
+    task = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"][job]
+    steps = task["steps"]
+    default = next(i for i, step in enumerate(steps) if step.get("run") == "uv run pytest -rs")
+    offline = [step for step in steps[default + 1:] if "evaluations/" in step.get("run", "")]
+    assert len(offline) == 1
+    step = offline[0]
+    assert not task.get("continue-on-error") and not step.get("continue-on-error") and "if" not in step
+    words = step["run"].split()
+    assert words[:4] == ["uv", "run", "pytest", "-q"]
+    assert sorted(words[4:]) == ["evaluations/test_removed_page_keys.py", "evaluations/test_verification_rounds.py"]
+    if workflow == "publish":
+        assert steps.index(step) < next(i for i, item in enumerate(steps) if item.get("run") == "uv build")
