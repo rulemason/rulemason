@@ -282,16 +282,33 @@ def _shell_pipefail(shell: str) -> bool | None:
     return bool(match[1]) if match else None
 
 
-def _fallback_reason(following: _Segment) -> str:
+def _fallback_reason(segments: list[_Segment], index: int) -> str:
     """只判断直接兜底，空串表示未识别。"""
+    following = segments[index]
     if following.op == "substitution":
         return ""
     words = following.words
+    if _may_exit_early(segments, index):
+        return "|| exit 0" if words == ["exit", "0"] else "需核实回退退出状态"
     if words in (["true"], [":"]):
         return "|| " + words[0]
-    if following.op in ("", ";") and words[:1] in (["echo"], ["printf"]):
+    exits_ok = following.op == "&&" and index + 1 < len(segments) and _may_exit_early(segments, index + 1)
+    if (following.op in ("", ";") or exits_ok) and words[:1] in (["echo"], ["printf"]):
         return "|| " + words[0]
     return ""
+
+
+def _may_exit_early(segments: list[_Segment], index: int) -> bool:
+    """只有当前 shell 中的提前退出才可能阻止末尾的显式失败。"""
+    part = segments[index]
+    previous = segments[index - 1].op if index else ""
+    if part.words[:1] != ["exit"] or previous == "|" or part.op in ("|", "&", "substitution"):
+        return False
+    if part.words[1:] in ([], ["$?"], ["${?}"]):
+        # 沿用上一条命令的状态，直接进入 || 分支时已知失败。
+        return previous != "||"
+    status = part.words[1] if len(part.words) == 2 else ""
+    return not (re.fullmatch(r"[0-9]{1,3}", status) and 0 < int(status) < 256)
 
 
 def _propagated_failures(segments: list[_Segment]) -> set[int]:
@@ -308,7 +325,8 @@ def _propagated_failures(segments: list[_Segment]) -> set[int]:
         while start and segments[start - 1].op in operators:
             start -= 1
         if unconditional:
-            propagated.update(range(start, index - 1))
+            if not any(_may_exit_early(segments, i) for i in range(start, index)):
+                propagated.update(range(start, index - 1))
         elif start < index - 1 and part.words == ["exit", "${PIPESTATUS[0]}"]:
             propagated.add(start)
     return propagated
@@ -322,7 +340,7 @@ def _pipeline_reasons(segments: list[_Segment], pipefail: bool | None) -> list[s
         if i in propagated:
             continue
         if segments[i].op == "||":
-            reasons[i] = _fallback_reason(segments[i + 1])
+            reasons[i] = _fallback_reason(segments, i + 1)
         elif segments[i].op == "|":
             reasons[i] = reasons[i + 1]
 

@@ -723,6 +723,18 @@ def test_pipeline_scope(tmp_path):
     ("pytest | cat | cat; exit 1 | cat", True),
     ("pytest | cat | cat || echo failed; exit 1", False),
     ("pytest | cat | cat || echo failed; exit 1 | cat", True),
+    ("pytest | cat && exit 0; exit 1", True),
+    ("pytest || true && exit 0; exit 1", True),
+    ("pytest || echo failed && exit 0; exit 1", True),
+    ("pytest || exit 0; exit 1", True),
+    ("pytest | cat && echo ok; exit 1", False),
+    ("pytest || true && exit 1; exit 1", False),
+    ("pytest || echo failed && exit; exit 1", True),
+    ("pytest | cat | exit 0; exit 1", False),
+    ("pytest || exit; exit 1", False),
+    ('pytest || exit "$?"; exit 1', False),
+    ('pytest || exit "${?}"; exit 1', False),
+    ('pytest || echo failed && exit "$?"; exit 1', True),
 ])
 def test_explicit_exit_after_pipeline(tmp_path, script, warning):
     assert not inspect_ci(tmp_path, workflow(f"- run: {script}\n- run: rulemason check"), "| 测试 | `pytest` |")
