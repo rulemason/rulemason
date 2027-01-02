@@ -282,76 +282,160 @@ def _shell_pipefail(shell: str) -> bool | None:
     return bool(match[1]) if match else None
 
 
-def _fallback_reason(segments: list[_Segment], index: int) -> str:
-    """只判断直接兜底，空串表示未识别。"""
-    following = segments[index]
-    if following.op == "substitution":
-        return ""
-    words = following.words
-    if _may_exit_early(segments, index):
+def _exit_status(words: list[str], previous_ok: bool | None) -> bool | None:
+    """沿用上次状态或取 Bash 有符号十进制退出码的低八位，动态参数返回 None。"""
+    if words[1:] in ([], ["$?"], ["${?}"]):
+        return previous_ok
+    status = words[1]
+    if not re.fullmatch(r"[+-]?[0-9]+", status):
+        return None
+    digits = status.lstrip("+-").lstrip("0") or "0"
+    if len(digits) > 19:
+        return False
+    limit = 2**63 if status.startswith("-") else 2**63 - 1
+    value = int(digits)
+    return value <= limit and value % 256 == 0
+
+
+_SUCCESS_COMMANDS = {"true", ":", "echo", "printf"}
+
+
+def _fallback_reason(words: list[str]) -> str:
+    """只报告直接回退，空串表示未识别。"""
+    if words[:1] == ["exit"]:
         return "|| exit 0" if words == ["exit", "0"] else "需核实回退退出状态"
-    if words in (["true"], [":"]):
-        return "|| " + words[0]
-    exits_ok = following.op == "&&" and index + 1 < len(segments) and _may_exit_early(segments, index + 1)
-    if (following.op in ("", ";") or exits_ok) and words[:1] in (["echo"], ["printf"]):
+    if words[0] in _SUCCESS_COMMANDS:
         return "|| " + words[0]
     return ""
 
 
-def _may_exit_early(segments: list[_Segment], index: int) -> bool:
-    """只有当前 shell 中的提前退出才可能阻止末尾的显式失败。"""
-    part = segments[index]
-    previous = segments[index - 1].op if index else ""
-    if part.words[:1] != ["exit"] or previous == "|" or part.op in ("|", "&", "substitution"):
+def _command_status(words: list[str], previous_ok: bool | None) -> bool | None:
+    """简单命令的成功状态，未知命令保留两条路径。"""
+    if words[0] == "exit":
+        return _exit_status(words, previous_ok)
+    if words[0] in _SUCCESS_COMMANDS:
+        return True
+    if words[0] == "false":
         return False
-    if part.words[1:] in ([], ["$?"], ["${?}"]):
-        # 沿用上一条命令的状态，直接进入 || 分支时已知失败。
-        return previous != "||"
-    status = part.words[1] if len(part.words) == 2 else ""
-    return not (re.fullmatch(r"[0-9]{1,3}", status) and 0 < int(status) < 256)
+    return None
 
 
-def _propagated_failures(segments: list[_Segment]) -> set[int]:
-    """返回由当前 shell 显式传递失败的管道上游与回退命令位置。"""
-    propagated = set()
-    for index, part in enumerate(segments):
-        # 子进程里的退出不能决定当前步骤的结果。
-        if not index or segments[index - 1].op != ";" or part.op in ("|", "&", "substitution"):
+@dataclass(frozen=True)
+class _Pipeline:
+    indices: list[int]
+    first: list[str]
+    op: str
+    pipefail: bool | None
+    success: bool | None
+    first_ok: bool | None
+
+    def exits_shell(self) -> bool:
+        return len(self.indices) == 1 and self.op != "&" and self.first[0] == "exit"
+
+    def exit_path(self, previous_ok: bool) -> bool | None:
+        """直接退出时返回成功可能，None 表示需要上一个实际管道的首段状态。"""
+        if self.first == ["exit", "${PIPESTATUS[0]}"]:
+            return None
+        return _exit_status(self.first, previous_ok) is not False
+
+    def chain_result(self, passed: bool | None, failed: bool | None, previous_ok: bool) -> bool | None:
+        """判断执行本管道后能否成功结束。路径为 None 时回传最后实际执行的管道首段状态。"""
+        if self.exits_shell():
+            return self.exit_path(previous_ok)
+        if passed is None:
+            passed = self.first_ok is not False
+        if failed is None:
+            failed = len(self.indices) > 1 and self.first_ok is not False
+        # -e 下末段实际执行失败会结束步骤。短路跳过末段时则可以继续到分号后的退出。
+        if self.op not in ("&&", "||"):
+            failed = False
+        if self.success is None:
+            return passed or failed
+        return passed if self.success else failed
+
+
+def _pipeline_status(statuses: list[bool | None], pipefail: bool | None) -> bool | None:
+    """末段失败必定失败。其余按可见的 pipefail 设置判断，无法确定时返回 None。"""
+    if pipefail is False or statuses[-1] is False:
+        return statuses[-1]
+    if pipefail and False in statuses:
+        return False
+    return True if all(statuses) else None
+
+
+def _pipelines(segments: list[_Segment], pipefail: bool | None) -> list[_Pipeline]:
+    # 1. 命令替换不改变外层命令链。用原位置关联检查与提示。
+    result = []
+    indices = []
+    statuses = []
+    previous = ""
+    for i, part in enumerate(segments):
+        if part.op == "substitution":
             continue
-        # 无条件失败覆盖回退之前的整条管道，PIPESTATUS 仅对应紧邻的管道。
-        unconditional = part.words == ["exit", "1"]
-        operators = ("|", "||", "&&") if unconditional else ("|",)
-        start = index - 1
-        while start and segments[start - 1].op in operators:
-            start -= 1
-        if unconditional:
-            if not any(_may_exit_early(segments, i) for i in range(start, index)):
-                propagated.update(range(start, index - 1))
-        elif start < index - 1 and part.words == ["exit", "${PIPESTATUS[0]}"]:
-            propagated.add(start)
-    return propagated
+        indices.append(i)
+        # 管道右段的 $? 不能用上游检查或外层短路条件的状态代替。
+        previous_ok = previous == "&&" if len(indices) == 1 else None
+        success = _command_status(part.words, previous_ok)
+        if len(indices) > 1 and part.words[0] in ("cat", "tee"):
+            success = True  # 按收集输出成功的场景判断上游失败是否丢失。
+        statuses.append(success)
+        if part.op == "|":
+            continue
+
+        # 2. 只有当前 shell 的设置能传到后续管道。
+        if len(indices) == 1 and part.op != "&" and part.words[0] == "set" and "pipefail" in part.words:
+            pipefail = _set_pipefail(part, previous)
+        status = _pipeline_status(statuses, pipefail)
+        result.append(_Pipeline(indices, segments[indices[0]].words, part.op, pipefail, status, statuses[0]))
+        previous = part.op
+        indices = []
+        statuses = []
+    return result
+
+
+def _upstream_reason(pipe: _Pipeline, passed: bool | None, reason: str, first: bool) -> str:
+    """管道成功时可能丢失上游失败，管道失败时才进入直接回退。"""
+    if pipe.pipefail is True or pipe.success is False:
+        return reason
+    if passed is None:
+        passed = not first and pipe.first_ok is not False
+    if passed:
+        return "未开启 pipefail" if pipe.pipefail is False else "需核实 pipefail 设置"
+    if pipe.pipefail is None or pipe.success is None:
+        return reason
+    return ""
 
 
 def _pipeline_reasons(segments: list[_Segment], pipefail: bool | None) -> list[str]:
-    # 1. 末端的直接回退作用于整条管道。
     reasons = [""] * len(segments)
-    propagated = _propagated_failures(segments)
-    for i in reversed(range(len(segments) - 1)):
-        if i in propagated:
-            continue
-        if segments[i].op == "||":
-            reasons[i] = _fallback_reason(segments, i + 1)
-        elif segments[i].op == "|":
-            reasons[i] = reasons[i + 1]
+    passed, failed = True, False
+    following = None
+    for pipe in reversed(_pipelines(segments, pipefail)):
+        # 1. 从右向左推算本管道成功或失败时整条链能否成功。短路时保留原状态对应的路径。
+        reason = ""
+        if following and pipe.op == "&&":
+            passed = following.chain_result(passed, failed, previous_ok=True)
+        elif following and pipe.op == "||":
+            failed = following.chain_result(passed, failed, previous_ok=False)
+            if failed is not False:
+                reason = _fallback_reason(following.first)
+        elif following and pipe.op == ";" and following.exits_shell():
+            passed = following.exit_path(True)
+            failed = following.exit_path(False)
+        else:
+            passed, failed = True, False
 
-    # 2. 命令替换、后台任务和管道上游的设置不影响当前 shell。
-    for i, part in enumerate(segments):
-        if part.op not in ("substitution", "&", "|") and part.words[:1] == ["set"] and "pipefail" in part.words:
-            previous = segments[i - 1].op if i else ""
-            pipefail = _set_pipefail(part, previous)
-        if part.op == "|" and not pipefail and i not in propagated:
-            message = "未开启 pipefail" if pipefail is False else "需核实 pipefail 设置"
-            reasons[i] = "、".join(filter(None, (message, reasons[i])))
+        # 2. 两条路径分别判断是否回传首段。执行过回退命令会更新 PIPESTATUS。
+        for i in pipe.indices:
+            first = i == pipe.indices[0]
+            fallback = reason
+            if failed is None and (first or pipe.first_ok is False):
+                fallback = ""
+            if i == pipe.indices[-1]:
+                reasons[i] = fallback
+            else:
+                reasons[i] = _upstream_reason(pipe, passed, fallback, first)
+        following = pipe
     return reasons
 
 
